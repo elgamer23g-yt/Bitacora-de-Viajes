@@ -8,4 +8,4 @@ export const firebaseConfig = {
   messagingSenderId: "PEGAR",
   appId: "PEGAR"
 };
-export const ADMIN_EMAIL = "tu-correo@gmail.com";
+export const ADMIN_EMAIL = "lucas.elgueta.espinoza@gmail.com";
