@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bitácora de viajes</title>
+<meta name="description" content="Registro de viajes de carga con lectura de guías de despacho.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Public+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark}
+html,body{margin:0}
+
+/* Layout: mobile-first, una columna. Cabecera con marca, pestañas, formulario con bloque de escaneo, listas de viajes; tabla ancha solo para administración. */
+:root{
+  --bg:#F2F5F4;
+  --surface:#FFFFFF;
+  --ink:#16222B;
+  --muted:#53646F;
+  --line:#D2DCD9;
+  --brand:#0E6B5C;
+  --brand-ink:#FFFFFF;
+  --brand-text:#0E6B5C;
+  --accent:#D9822B;
+  --tint:#E6F1EE;
+  --ok:#2E7D4F;
+  --bad:#B3261E;
+  --focus:#0E6B5C;
+  --lg1:#0E6B5C;
+  --lg2:#D9822B;
+  --disp:'Public Sans','Helvetica Neue',Arial,sans-serif;--body:'Public Sans','Helvetica Neue',Arial,sans-serif;--mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;--disp-tt:none;--disp-ls:-.005em;color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+  --bg:#0E1715;
+  --surface:#15221F;
+  --ink:#E6EFEC;
+  --muted:#9DB0AA;
+  --line:#263733;
+  --brand:#0F7A68;
+  --brand-ink:#FFFFFF;
+  --brand-text:#5FD0B8;
+  --accent:#F0A04B;
+  --tint:#172B27;
+  --ok:#5DBB86;
+  --bad:#F2877F;
+  --focus:#5FD0B8;
+  --lg1:#5FD0B8;
+  --lg2:#F0A04B;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1715;
+  --surface:#15221F;
+  --ink:#E6EFEC;
+  --muted:#9DB0AA;
+  --line:#263733;
+  --brand:#0F7A68;
+  --brand-ink:#FFFFFF;
+  --brand-text:#5FD0B8;
+  --accent:#F0A04B;
+  --tint:#172B27;
+  --ok:#5DBB86;
+  --bad:#F2877F;
+  --focus:#5FD0B8;
+  --lg1:#5FD0B8;
+  --lg2:#F0A04B;
+  color-scheme: dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5;padding-block:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));min-height:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto}
+.col{max-width:720px}
+.mono{font-family:var(--mono);font-weight:500}
+.muted{color:var(--muted)}
+h1,h2,h3{font-family:var(--disp);font-weight:700;text-transform:var(--disp-tt);letter-spacing:var(--disp-ls);line-height:1.1}
+h2{font-size:26px;margin-bottom:6px}
+h3{font-size:19px;margin-bottom:8px}
+
+/* Cabecera */
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand svg{height:36px;width:auto;flex:0 0 auto;display:block}
+.brand .nm{font-family:var(--disp);font-weight:700;text-transform:var(--disp-tt);letter-spacing:var(--disp-ls);font-size:20px;line-height:1.05;color:var(--brand-text)}
+.brand .sb{font-size:13px;color:var(--muted);margin-top:2px}
+.who{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);min-width:0}
+.who b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.role{font-size:12px;font-weight:600;border:1px solid var(--line);padding:1px 8px;border-radius:99px;white-space:nowrap}
+
+/* Pestañas */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px;min-height:46px;font-family:var(--disp);font-weight:700;text-transform:var(--disp-tt);letter-spacing:var(--disp-ls);font-size:16px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+main{padding-block:22px 80px}
+
+/* Avisos */
+.note{padding:11px 14px;border:1px solid var(--line);border-left:5px solid var(--accent);background:var(--surface);margin-bottom:16px;font-size:15px}
+.note.bad{border-left-color:var(--bad)}
+.note.ok{border-left-color:var(--ok)}
+
+/* Escaneo */
+.scan{background:var(--tint);border:2px dashed var(--line);padding:18px;margin-bottom:22px;display:grid;gap:12px}
+.scan h2{margin:0}
+.scan p{font-size:15px;max-width:60ch}
+.scan .acts{display:flex;gap:10px;flex-wrap:wrap}
+.scan .st{display:flex;align-items:center;gap:10px;font-size:15px;min-height:24px}
+.spin{width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:giro .9s linear infinite;flex:0 0 auto}
+@keyframes giro{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none;border-top-color:var(--line);background:radial-gradient(circle,var(--brand) 30%,transparent 32%)}}
+[hidden]{display:none!important}
+.thumb{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.thumb img{width:96px;height:96px;object-fit:cover;border:1px solid var(--line);background:var(--surface);max-width:100%}
+
+/* Botones */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 18px;border:1.5px solid var(--brand);background:transparent;color:var(--brand-text);border-radius:4px;font-weight:600;cursor:pointer;text-align:center}
+.btn:hover{background:var(--tint)}
+.btn.pri{background:var(--brand);color:var(--brand-ink)}
+.btn.pri:hover{filter:brightness(1.1)}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+.btn.del{border-color:var(--bad);color:var(--bad)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn svg{width:20px;height:20px;flex:0 0 auto}
+
+/* Formulario */
+form{display:grid;gap:16px}
+.grid{display:grid;gap:14px 16px;grid-template-columns:1fr}
+@media (min-width:560px){.grid{grid-template-columns:1fr 1fr}.grid .full{grid-column:1/-1}}
+.f{display:flex;flex-direction:column;min-width:0}
+.f label{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.f label .req{color:var(--bad)}
+.f input,.f textarea,.f select{width:100%;min-height:46px;padding:10px 12px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:4px}
+.f textarea{resize:vertical;min-height:84px}
+.f input.mono{font-size:17px}
+.f .hint{font-size:13px;color:var(--muted);margin-top:4px}
+.f .hint.bad{color:var(--bad)}
+.chip{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);background:var(--surface);line-height:1.6;white-space:nowrap}
+.chip.scan{border-color:var(--accent);color:var(--ink);background:var(--tint)}
+.chip.bad{border-color:var(--bad);color:var(--bad)}
+.f .from{display:none}
+.f.scanned .from{display:inline-block}
+.f.scanned input{border-color:var(--accent)}
+.formacts{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.formacts .btn.pri{min-width:200px}
+.msg{font-size:15px;min-height:22px}
+.msg.bad{color:var(--bad)}
+
+/* Lista de viajes */
+.list{display:grid;gap:12px;margin-top:14px}
+.trip{background:var(--surface);border:1px solid var(--line);padding:14px 16px;display:grid;gap:8px}
+.trip .r1{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.trip .gn{font-family:var(--mono);font-weight:500;font-size:19px}
+.trip .dt{font-family:var(--mono);font-weight:500;font-size:14px;color:var(--muted)}
+.trip .dst{font-weight:600;overflow-wrap:anywhere}
+.trip .meta{font-size:14px;color:var(--muted);display:flex;gap:6px 14px;flex-wrap:wrap}
+.trip .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:2px}
+.empty{padding:26px 0;max-width:52ch}
+.empty p{margin-bottom:14px}
+
+/* Administración */
+.filters{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end;margin:14px 0}
+.filters .f.q{grid-column:span 2}
+@media (max-width:520px){.filters .f.q{grid-column:1/-1}}
+.sumbar{display:flex;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:15px}
+.tw{overflow-x:auto;border:1px solid var(--line);background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:980px;font-size:14px}
+th{position:sticky;top:0;text-align:left;font-weight:600;color:var(--muted);padding:10px 12px;border-bottom:1.5px solid var(--line);background:var(--surface);white-space:nowrap}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right}
+td.w{min-width:150px;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:0}
+.rowacts{display:flex;gap:6px;flex-wrap:nowrap;white-space:nowrap}
+
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:4px;font-size:15px;z-index:20;max-width:calc(100vw - 32px);text-align:center}
+
+
+.authov{position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:start center;padding:max(24px,env(safe-area-inset-top,0px)) 16px 24px;overflow:auto}
+.authbox{width:100%;max-width:420px;background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--brand);padding:24px 20px;display:grid;gap:14px;margin-top:6vh}
+.authh{font-family:var(--disp);font-weight:700;font-size:24px;color:var(--brand-text)}
+.authmsg{margin:0;font-size:14px;color:var(--muted);min-height:1.2em}
+.authmsg.bad{color:var(--bad)}
+.authbox form{display:grid;gap:14px}
+.authrow{display:flex;gap:10px;flex-wrap:wrap}
+.linkbtn{background:none;border:0;color:var(--brand-text);text-decoration:underline;font-size:14px;padding:6px 0;cursor:pointer;justify-self:start}
+.prow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:var(--surface);border:1px solid var(--line);padding:10px 14px}
+.prow .pm{font-family:var(--mono);font-size:14px;overflow-wrap:anywhere}
+.prow small{color:var(--muted);display:block}
+[hidden]{display:none!important}
+img{max-width:100%}
+.tabs{overflow-x:auto;white-space:nowrap}
+.tabs button{flex:0 0 auto}
+
+</style>
+</head>
+<body>
+<div id="auth" class="authov" hidden>
+  <div class="authbox">
+    <div class="authh">Bitácora de viajes</div>
+    <p id="authMsg" class="authmsg" role="status"></p>
+    <form id="authLogin" autocomplete="on">
+      <div class="f" id="authNomWrap" hidden><label for="a-nom">Tu nombre</label><input id="a-nom" type="text" autocomplete="name"></div>
+      <div class="f"><label for="a-mail">Correo</label><input id="a-mail" type="email" autocomplete="email" required></div>
+      <div class="f"><label for="a-pass">Contraseña</label><input id="a-pass" type="password" autocomplete="current-password" minlength="6" required></div>
+      <div class="authrow"><button type="submit" class="btn pri" id="aGo">Entrar</button><button type="button" class="btn" id="aSwitch">Crear cuenta</button></div>
+      <button type="button" class="linkbtn" id="aReset">Olvidé mi contraseña</button>
+    </form>
+    <div id="authVerify" hidden>
+      <div class="authrow"><button type="button" class="btn pri" id="aDone">Ya confirmé mi correo</button><button type="button" class="btn" id="aResend">Reenviar mensaje</button></div>
+      <button type="button" class="linkbtn" id="aOut1">Salir</button>
+    </div>
+    <div id="authDenied" hidden><button type="button" class="linkbtn" id="aOut2">Salir</button></div>
+  </div>
+</div>
+
+<header class="top wrap">
+  <div class="brand">
+    <svg viewBox="0 0 48 48" role="img" aria-label="Bitácora de viajes" fill="none" stroke-linecap="round"><path d="M8 36C18 36 16 12 26 12S34 36 40 36" stroke="var(--lg1)" stroke-width="5"/><circle cx="8" cy="36" r="4.5" fill="var(--lg2)"/><circle cx="40" cy="36" r="4.5" fill="var(--lg2)"/></svg>
+    <div><div class="nm">Bitácora de viajes</div><div class="sb">Registro de conductores</div></div>
+  </div>
+  <div class="who"><b id="whoName"></b><span class="role" id="whoRole" hidden></span><button type="button" class="btn sm" id="btnOut" hidden>Salir</button></div>
+</header>
+
+<div class="wrap">
+  <nav class="tabs" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" id="tab-nuevo" aria-selected="true">Nuevo viaje</button>
+    <button type="button" role="tab" id="tab-mis" aria-selected="false">Mis viajes</button>
+    <button type="button" role="tab" id="tab-todos" aria-selected="false" hidden>Todos los viajes</button>
+    <button type="button" role="tab" id="tab-personas" aria-selected="false" hidden>Personas</button>
+  </nav>
+
+  <main>
+    <div id="notes"></div>
+
+    <!-- Nuevo viaje -->
+    <section id="v-nuevo" class="col" aria-labelledby="tab-nuevo">
+      <div class="scan" id="scanBox">
+        <h2>Escanea la guía de despacho</h2>
+        <p>Toma una foto de la guía que te entregó el cliente. La fecha, la hora, el destino y el N° de guía se rellenan solos y tú los revisas antes de guardar.</p>
+        <div class="acts">
+          <button type="button" class="btn pri" id="btnCam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Tomar foto</button>
+          <button type="button" class="btn" id="btnPick">Elegir imagen</button>
+        </div>
+        <input type="file" id="inCam" accept="image/*" capture="environment" hidden>
+        <input type="file" id="inPick" accept="image/*" hidden>
+        <div class="st" id="scanSt" role="status" aria-live="polite" hidden></div>
+        <div class="thumb" id="thumb" hidden><img id="thumbImg" alt="Foto de la guía"><button type="button" class="btn sm" id="btnDrop">Quitar foto</button><button type="button" class="btn sm" id="btnDlImg" hidden>Descargar imagen</button></div>
+      </div>
+
+      <div class="note" id="editBanner" hidden></div>
+
+      <form id="form" novalidate>
+        <div class="grid">
+          <div class="f" data-k="guia"><label for="f-guia">N° de guía <span class="req">*</span><span class="chip scan from">De la guía</span></label><input id="f-guia" class="mono" type="text" autocomplete="off" autocapitalize="characters" placeholder="Ej.: 004512"><div class="hint" id="dupHint" hidden></div></div>
+          <div class="f" data-k="destino"><label for="f-destino">Destino <span class="req">*</span><span class="chip scan from">De la guía</span></label><input id="f-destino" type="text" autocomplete="off" placeholder="Lugar de entrega"></div>
+          <div class="f" data-k="fecha"><label for="f-fecha">Fecha<span class="chip scan from">De la guía</span></label><input id="f-fecha" type="date"></div>
+          <div class="f" data-k="hora"><label for="f-hora">Hora<span class="chip scan from">De la guía</span></label><input id="f-hora" type="time"></div>
+          <div class="hint muted full" style="margin-top:-6px;font-size:13px">Si dejas la fecha y la hora vacías, se guardan con el momento en que presionas «Guardar viaje».</div>
+          <div class="f" data-k="origen"><label for="f-origen">Origen<span class="chip scan from">De la guía</span></label><input id="f-origen" type="text" autocomplete="off" placeholder="Lugar de carga"></div>
+          <div class="f" data-k="emisor"><label for="f-emisor">Emisor de la guía<span class="chip scan from">De la guía</span></label><input id="f-emisor" type="text" autocomplete="off" placeholder="Empresa que la emite"></div>
+          <div class="f" data-k="producto"><label for="f-producto">Carga<span class="chip scan from">De la guía</span></label><input id="f-producto" type="text" autocomplete="off" list="dl-carga" placeholder="Trigo, maíz, uva…"><datalist id="dl-carga"><option value="Trigo"><option value="Maíz"><option value="Uva"><option value="Carga general"></datalist></div>
+          <div class="f" data-k="pesoKg"><label for="f-peso">Peso (kg)<span class="chip scan from">De la guía</span></label><input id="f-peso" class="mono" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej.: 28500"></div>
+          <div class="f" data-k="camion"><label for="f-camion">Patente camión<span class="chip scan from">De la guía</span></label><input id="f-camion" class="mono" type="text" autocomplete="off" autocapitalize="characters" placeholder="AB-CD-12"></div>
+          <div class="f" data-k="carro"><label for="f-carro">Patente remolque<span class="chip scan from">De la guía</span></label><input id="f-carro" class="mono" type="text" autocomplete="off" autocapitalize="characters" placeholder="AB-12-34"></div>
+          <div class="f full"><label for="f-conductor">Conductor <span class="req">*</span></label><input id="f-conductor" type="text" autocomplete="name" placeholder="Tu nombre"></div>
+          <div class="f full"><label for="f-obs">Observaciones</label><textarea id="f-obs" placeholder="Demoras, incidentes o notas de la entrega"></textarea></div>
+        </div>
+        <div class="formacts">
+          <button type="submit" class="btn pri" id="btnSave">Guardar viaje</button>
+          <button type="button" class="btn" id="btnCancel" hidden>Cancelar</button>
+          <div class="msg" id="formMsg" role="alert"></div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Mis viajes -->
+    <section id="v-mis" class="col" hidden aria-labelledby="tab-mis">
+      <h2>Mis viajes</h2>
+      <div class="muted" id="mineCount" style="font-size:15px"></div>
+      <div class="list" id="mineList"></div>
+    </section>
+
+    <!-- Todos los viajes (administración) -->
+    <section id="v-personas" hidden aria-labelledby="tab-personas">
+      <div class="note" style="margin:16px 0">Solo las personas de esta lista pueden entrar. Cada una debe crear su cuenta con el mismo correo y confirmarlo desde el mensaje que le llega.</div>
+      <form id="pForm" class="col" autocomplete="off">
+        <div class="f"><label for="p-mail">Correo</label><input id="p-mail" type="email" required placeholder="persona@correo.com"></div>
+        <div class="f"><label for="p-nom">Nombre</label><input id="p-nom" type="text" placeholder="Nombre y apellido"></div>
+        <div class="f"><label for="p-rol">Rol</label><select id="p-rol"><option value="conductor">Conductor (registra y ve sus viajes)</option><option value="contador">Contador (ve todos los viajes, no modifica)</option></select></div>
+        <div class="formacts"><button type="submit" class="btn pri">Agregar persona</button></div>
+      </form>
+      <h2 style="font-size:18px;margin:28px 0 8px">Personas con acceso</h2>
+      <div id="pList" class="col"></div>
+      <h2 style="font-size:18px;margin:28px 0 8px">Importar viajes</h2>
+      <p class="muted" style="font-size:14px">Carga un archivo JSON con viajes anteriores. Aparecerán bajo el conductor «Importados».</p>
+      <div class="formacts"><input id="pImport" type="file" accept="application/json,.json"></div>
+    </section>
+    <section id="v-todos" hidden aria-labelledby="tab-todos">
+      <h2>Todos los viajes</h2>
+      <div class="filters">
+        <div class="f q"><label for="q">Buscar</label><input id="q" type="search" placeholder="Guía, destino, conductor, patente…"></div>
+        <div class="f"><label for="fDrv">Conductor</label><select id="fDrv"><option value="">Todos</option></select></div>
+        <div class="f"><label for="fFrom">Desde</label><input id="fFrom" type="date"></div>
+        <div class="f"><label for="fTo">Hasta</label><input id="fTo" type="date"></div>
+      </div>
+      <div class="sumbar"><div id="sum"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" id="btnClear">Limpiar filtros</button><button type="button" class="btn sm pri" id="btnCsv" hidden>Descargar CSV</button></div></div>
+      <div class="tw"><table>
+        <thead><tr><th>Fecha</th><th>Hora</th><th>N° guía</th><th>Destino</th><th>Origen</th><th>Emisor</th><th>Carga</th><th class="num">Peso (kg)</th><th>Conductor</th><th>Patentes</th><th><span class="sr" style="position:absolute;left:-9999px">Acciones</span></th></tr></thead>
+        <tbody id="allBody"></tbody>
+      </table></div>
+      <div class="empty" id="allEmpty" hidden></div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script type="module" src="firebase.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
