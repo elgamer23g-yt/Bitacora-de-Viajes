@@ -52,10 +52,16 @@ const downloadsApi = { save: async ({ filename, data }) => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 } };
+const PERM_DEF = {
+  admin:{ verTodos:true, registrar:true, gastos:true, editar:true, exportar:true },
+  conductor:{ verTodos:false, registrar:true, gastos:true, editar:false, exportar:true },
+  contador:{ verTodos:true, registrar:false, gastos:false, editar:false, exportar:true }
+};
+const permOf = (rol, p) => ({ ...(PERM_DEF[rol] || PERM_DEF.conductor), ...(rol === 'admin' ? {} : (p || {})) });
 const userApi = s => ({
-  me: async () => ({ id:s.uid, name:s.nombre, canEdit:s.rol !== 'conductor', rol:s.rol, readOnly:s.rol === 'contador',
+  me: async () => ({ id:s.uid, name:s.nombre, canEdit:!!s.perm.verTodos, rol:s.rol, perm:s.perm, readOnly:!s.perm.registrar && !s.perm.gastos && !s.perm.editar,
     rolLabel:{ admin:'Administrador', contador:'Contador', conductor:'Conductor' }[s.rol] }),
-  can: async () => s.rol !== 'contador'
+  can: async () => !!(s.perm.registrar || s.perm.gastos)
 });
 
 if (/^PEGAR/.test(firebaseConfig.apiKey)){
@@ -119,26 +125,58 @@ if (/^PEGAR/.test(firebaseConfig.apiKey)){
     if (!u){ session = null; view('login'); setMode('login'); return; }
     await u.reload().catch(() => {});
     if (!u.emailVerified){ view('verify'); say('Te enviamos un mensaje para confirmar tu correo. Ábrelo y toca el enlace; después vuelve aquí.'); return; }
-    const email = (u.email || '').toLowerCase(); let rol = null, nombre = '';
+    const email = (u.email || '').toLowerCase(); let rol = null, nombre = '', pm = null, activo = true;
     if (email === ADMIN_EMAIL.toLowerCase()) rol = 'admin';
-    else { try{ const s = await M.getDoc(M.doc(fs, 'acceso', email)); if (s.exists()){ rol = s.data().rol; nombre = s.data().nombre || ''; } }catch(_){} }
-    if (!rol){ view('denied'); say('Tu correo no está autorizado. Pide al administrador que te agregue en «Personas».', true); return; }
-    session = { uid:u.uid, email, rol, nombre: nombre || u.displayName || '' };
+    else { try{ const s = await M.getDoc(M.doc(fs, 'acceso', email)); if (s.exists()){ const x = s.data(); rol = x.rol; nombre = x.nombre || ''; pm = x.permisos || null; activo = x.activo !== false; } }catch(_){} }
+    if (!rol){
+      view('denied');
+      try{ await M.setDoc(M.doc(fs, 'solicitudes', email), { uid:u.uid, nombre:u.displayName || '', createdAt:new Date().toISOString() }); say('Tu solicitud de acceso fue enviada. El administrador debe aprobarla; luego vuelve a entrar.'); }
+      catch(_){ say('Tu correo aún no tiene acceso. Pide al administrador que te apruebe.', true); }
+      return;
+    }
+    if (!activo){ view('denied'); say('Tu acceso está suspendido. Habla con el administrador.', true); return; }
+    session = { uid:u.uid, email, rol, nombre: nombre || u.displayName || '', perm: permOf(rol, pm) };
     ov.hidden = true; $('#btnOut').hidden = false; resolveReady(session); if (rol === 'admin') adminTools();
   });
 
   function adminTools(){
     const list = $('#pList');
-    M.onSnapshot(M.collection(fs, 'acceso'), snap => {
-      list.replaceChildren();
-      snap.docs.sort((a, b) => a.id.localeCompare(b.id)).forEach(d => {
-        const x = d.data(), row = document.createElement('div'), left = document.createElement('div'), pm = document.createElement('span'), sm = document.createElement('small'), b = document.createElement('button');
-        row.className = 'prow'; pm.className = 'pm'; pm.textContent = d.id; sm.textContent = (x.nombre ? x.nombre + ' · ' : '') + (x.rol === 'contador' ? 'Contador' : 'Conductor');
-        left.append(pm, sm); b.type = 'button'; b.className = 'btn sm del'; b.textContent = 'Quitar';
-        b.addEventListener('click', () => { if (b.dataset.sure){ M.deleteDoc(d.ref); } else { b.dataset.sure = '1'; b.textContent = 'Confirmar'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Quitar'; }, 3500); } });
-        row.append(left, b); list.append(row);
+    const el = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; };
+    const PL = { verTodos:'Ver los viajes de todos', registrar:'Registrar viajes', gastos:'Registrar gastos', editar:'Editar/eliminar viajes de otros', exportar:'Descargar PDF y CSV' };
+    M.onSnapshot(M.collection(fs, 'solicitudes'), snap => {
+      const box = $('#pReq'); box.replaceChildren();
+      const docs = snap.docs.sort((a, b) => a.id.localeCompare(b.id));
+      const bd = $('#pBadge'); bd.textContent = docs.length ? String(docs.length) : ''; bd.hidden = !docs.length;
+      if (!docs.length){ box.append(el('p', 'muted', 'No hay solicitudes pendientes.')); return; }
+      docs.forEach(d => {
+        const x = d.data(), row = el('div', 'prow'), left = el('div'), acts = el('div', 'pacts');
+        left.append(el('span', 'pm', d.id), el('small', '', (x.nombre ? x.nombre + ' · ' : '') + 'quiere registrarse'));
+        const ok = (rol, t) => { const b = el('button', 'btn sm pri', t); b.type = 'button'; b.addEventListener('click', async () => { await M.setDoc(M.doc(fs, 'acceso', d.id), { rol, nombre:x.nombre || '', activo:true }); await M.deleteDoc(d.ref); }); return b; };
+        const no = el('button', 'btn sm del', 'Rechazar'); no.type = 'button'; no.addEventListener('click', () => M.deleteDoc(d.ref));
+        acts.append(ok('conductor', 'Aprobar conductor'), ok('contador', 'Aprobar contador'), no); row.append(left, acts); box.append(row);
       });
-      if (!snap.docs.length){ const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'Todavía no hay personas agregadas.'; list.append(p); }
+    });
+    M.onSnapshot(M.collection(fs, 'acceso'), snap => {
+      const list = $('#pList'); if (list.contains(document.activeElement)) return; list.replaceChildren();
+      snap.docs.sort((a, b) => a.id.localeCompare(b.id)).forEach(d => {
+        const x = d.data(), rol = x.rol === 'contador' ? 'contador' : 'conductor', pr = permOf(rol, x.permisos);
+        const card = el('div', 'pcard'), head = el('div', 'prow'), left = el('div');
+        left.append(el('span', 'pm', d.id), el('small', '', x.nombre || ''));
+        const sel = el('select'); [['conductor', 'Conductor'], ['contador', 'Contador']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; if (v === rol) o.selected = true; sel.append(o); });
+        head.append(left, sel); card.append(head);
+        const chk = {};
+        const grid = el('div', 'pperms');
+        for (const k of Object.keys(PL)){ const lb = el('label', 'pchk'), c = el('input'); c.type = 'checkbox'; c.checked = !!pr[k]; chk[k] = c; lb.append(c, document.createTextNode(' ' + PL[k])); grid.append(lb); }
+        const lb2 = el('label', 'pchk'), act = el('input'); act.type = 'checkbox'; act.checked = x.activo !== false; lb2.append(act, document.createTextNode(' Acceso activo')); grid.append(lb2);
+        card.append(grid);
+        sel.addEventListener('change', () => { const dft = PERM_DEF[sel.value]; for (const k in chk) chk[k].checked = !!dft[k]; });
+        const acts = el('div', 'pacts'), sv = el('button', 'btn sm pri', 'Guardar permisos'), b = el('button', 'btn sm del', 'Quitar');
+        sv.type = 'button'; b.type = 'button';
+        sv.addEventListener('click', async () => { const p = {}; for (const k in chk) p[k] = chk[k].checked; await M.setDoc(d.ref, { rol:sel.value, nombre:x.nombre || '', activo:act.checked, permisos:p }); sv.textContent = 'Guardado ✓'; setTimeout(() => sv.textContent = 'Guardar permisos', 1800); });
+        b.addEventListener('click', () => { if (b.dataset.sure){ M.deleteDoc(d.ref); } else { b.dataset.sure = '1'; b.textContent = 'Confirmar'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Quitar'; }, 3500); } });
+        acts.append(sv, b); card.append(acts); list.append(card);
+      });
+      if (!snap.docs.length) list.append(el('p', 'muted', 'Todavía no hay personas agregadas.'));
     });
     $('#pForm').addEventListener('submit', async e => {
       e.preventDefault(); const mail = $('#p-mail').value.trim().toLowerCase(); if (!mail) return;

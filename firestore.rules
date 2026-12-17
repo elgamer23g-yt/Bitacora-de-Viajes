@@ -9,31 +9,48 @@ service cloud.firestore {
     function correo() { return request.auth.token.email.lower(); }
     function accesoPath() { return /databases/$(database)/documents/acceso/$(correo()); }
     function tieneAcceso() { return verificado() && exists(accesoPath()); }
-    function rolActual() { return get(accesoPath()).data.rol; }
-    function esContador() { return tieneAcceso() && rolActual() == 'contador'; }
-    function esConductor(uid) { return tieneAcceso() && rolActual() == 'conductor' && request.auth.uid == uid; }
+    function ac() { return get(accesoPath()).data; }
+    function activo() { return tieneAcceso() && ac().get('activo', true) == true; }
+    function defecto(k) {
+      return ac().get('rol', 'conductor') == 'contador'
+        ? (k in ['verTodos', 'exportar'])
+        : (k in ['registrar', 'gastos', 'exportar']);
+    }
+    function perm(k) { return activo() && ac().get('permisos', {}).get(k, defecto(k)) == true; }
+    function dueno(uid) { return activo() && request.auth.uid == uid; }
+    function puedeCrear(uid, d) {
+      return dueno(uid) && perm(d.get('tipo', 'viaje') == 'gasto' ? 'gastos' : 'registrar');
+    }
 
-    // Lista de personas autorizadas (solo el administrador la modifica).
+    // Lista de personas autorizadas y sus permisos (solo el administrador la modifica).
     match /acceso/{mail} {
       allow read: if esAdmin() || (verificado() && correo() == mail);
       allow write: if esAdmin();
     }
 
-    // Viajes: trips/{uid}/items/{id}
+    // Solicitudes de registro: cada persona crea la suya; el administrador decide.
+    match /solicitudes/{mail} {
+      allow create, update: if verificado() && correo() == mail && request.resource.data.uid == request.auth.uid;
+      allow read: if esAdmin() || (verificado() && correo() == mail);
+      allow delete: if esAdmin();
+    }
+
+    // Viajes y gastos: trips/{uid}/items/{id}
     match /trips/{uid} {
-      allow read: if esAdmin() || esContador() || esConductor(uid);
-      allow write: if esAdmin() || esConductor(uid);
+      allow read: if esAdmin() || perm('verTodos') || dueno(uid);
+      allow write: if esAdmin() || (dueno(uid) && (perm('registrar') || perm('gastos')));
       match /items/{id} {
-        allow read: if esAdmin() || esContador() || esConductor(uid);
-        allow write: if esAdmin() || esConductor(uid);
+        allow read: if esAdmin() || perm('verTodos') || dueno(uid);
+        allow create: if esAdmin() || puedeCrear(uid, request.resource.data);
+        allow update, delete: if esAdmin() || perm('editar') || (dueno(uid) && (perm('registrar') || perm('gastos')));
       }
     }
 
     // Fotos mejoradas de las guías
     match /fotos/{id} {
-      allow read: if esAdmin() || esContador() || (tieneAcceso() && resource.data.uid == request.auth.uid);
-      allow create: if (esAdmin() || (tieneAcceso() && rolActual() == 'conductor')) && request.resource.data.uid == request.auth.uid;
-      allow delete: if esAdmin() || (tieneAcceso() && resource.data.uid == request.auth.uid);
+      allow read: if esAdmin() || perm('verTodos') || (activo() && resource.data.uid == request.auth.uid);
+      allow create: if (esAdmin() || perm('registrar')) && request.resource.data.uid == request.auth.uid;
+      allow delete: if esAdmin() || (activo() && resource.data.uid == request.auth.uid);
       allow update: if false;
     }
   }

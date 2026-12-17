@@ -39,3 +39,6 @@ Roles:
 - Las fotos de las guías se guardan comprimidas en Firestore (sin usar Storage, que puede pedir tarjeta).
 - En el nivel gratuito de Gemini, Google puede usar las imágenes para mejorar sus productos. Las guías traen datos de terceros: ten eso en cuenta.
 - Si el nivel gratuito se agota, la lectura de guías deja de funcionar y se puede escribir a mano.
+
+## Permisos y solicitudes
+Quien crea cuenta y confirma su correo aparece en Personas > Solicitudes. El administrador aprueba y ajusta permisos. Al actualizar, publica de nuevo firestore.rules en Firebase (con tu correo de administrador).

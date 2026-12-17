@@ -94,3 +94,16 @@ form#form,#gForm,.panel{background:var(--surface);border:1px solid var(--line);b
 @media (prefers-reduced-motion:no-preference){.tabs button,.btn{transition:background .15s,color .15s,border-color .15s}}
 
 .bars .fill.zero{background:var(--line)}
+
+/* personas y ida/vuelta */
+.badge{background:var(--gold,#D99B26);color:#1B365D;border-radius:99px;font-size:11px;font-weight:700;padding:1px 6px;margin-right:4px}
+.pcard{background:var(--surface);border:1px solid var(--line);margin-bottom:10px}
+.pcard .prow{border:0;border-bottom:1px solid var(--line)}
+.pperms{display:grid;gap:8px;padding:12px 14px}
+.pchk{display:flex;align-items:center;gap:8px;font-size:15px}
+.pchk input{width:20px;height:20px}
+.pacts{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 12px}
+.prow .pacts{padding:0}
+.rt{border:2px solid var(--line);border-left:5px solid #D99B26;padding:8px;margin-bottom:12px;display:grid;gap:8px;background:var(--surface)}
+.rt>.rtl{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.rt .trip{margin:0}

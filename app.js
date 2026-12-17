@@ -73,14 +73,14 @@ function resetForm(keepConductor = true){
   $('#form').reset();
   if (keepConductor) $('#f-conductor').value = c;
   for (const k of Object.keys(FIELDS)) markScanned(k, false);
-  st.editRef = null; st.usedScan = false;
+  st.editRef = null; st.link = null; st.usedScan = false;
   $('#editBanner').hidden = true; $('#btnCancel').hidden = true; $('#btnSave').textContent = 'Guardar viaje';
   $('#formMsg').textContent = ''; $('#dupHint').hidden = true;
   clearThumb(); setScan('');
 }
 function startEdit(t){
   resetForm();
-  st.editRef = { uid:t._uid, id:t._id, createdAt:t.createdAt, conductorId:t.conductorId, escaneada:!!t.escaneada, scanId:t.scanId || null };
+  st.editRef = { uid:t._uid, id:t._id, createdAt:t.createdAt, conductorId:t.conductorId, escaneada:!!t.escaneada, scanId:t.scanId || null, viajeId:t.viajeId || null, tramo:t.tramo || null };
   $('#f-guia').value = t.guia || ''; $('#f-fecha').value = t.fecha || ''; $('#f-hora').value = t.hora || '';
   $('#f-destino').value = t.destino || ''; $('#f-origen').value = t.origen || ''; $('#f-emisor').value = t.emisor || '';
   $('#f-producto').value = t.producto || ''; $('#f-peso').value = (typeof t.pesoKg === 'number') ? String(t.pesoKg).replace('.', ',') : '';
@@ -119,6 +119,11 @@ $('#form').addEventListener('submit', async e => {
       catch(_){ toast('El viaje se guarda, pero la foto de la guía no se pudo subir.'); }
     }
     if (!rec.scanId) delete rec.scanId;
+    if (ed && ed.viajeId){ rec.viajeId = ed.viajeId; rec.tramo = ed.tramo || 'ida'; }
+    if (!ed && st.link){
+      rec.viajeId = st.link.viajeId; rec.tramo = 'vuelta';
+      if (st.link.needTag) await st.db.doc(`trips/${st.link.uid}/items/${st.link.id}`).update({ viajeId:st.link.viajeId, tramo:'ida' });
+    }
     if (ed){
       rec.conductorId = ed.conductorId || ed.uid;
       await st.db.doc(`trips/${ed.uid}/items/${ed.id}`).set(rec);
@@ -126,6 +131,7 @@ $('#form').addEventListener('submit', async e => {
       rec.conductorId = st.uid;
       await st.db.doc(`trips/${st.uid}`).set({ conductor, updatedAt:nowISO });
       await st.db.collection(`trips/${st.uid}/items`).doc().set(rec);
+      if (st.link) st.link = null;
     }
     try{ localStorage.setItem('conductor', conductor); }catch(_){}
     const back = ed && st._from === 'todos' ? 'todos' : 'mis';
@@ -359,7 +365,7 @@ async function makeReport(){
   const doc = new J({ unit:'mm', format:'a4' }), W = 210, M = 14;
   const rango = c.r[0] === '0000-01-01' ? 'Todos los viajes registrados' : fmtDate(c.r[0]) + ' al ' + (c.r[1] > todayISO() && sel.value !== 'anio' && sel.value !== 'ant' ? fmtDate(todayISO()) : fmtDate(c.r[1] === c.r[0].slice(0, 8) + '31' ? c.r[1] : c.r[1]));
   pdfBand(doc, W, BRAND_NAME, 'Informe de viajes - ' + label, rango);
-  const tiles = [['Viajes', String(c.T.length)], ['Kilos', fmtKg(c.kg)], ['Fletes', money(c.flete)], ['Gastos', money(c.gasto)], ['Resultado', money(c.res)]];
+  const tiles = [['Viajes', String(new Set(c.T.map(x => x.viajeId || x._id)).size)], ['Kilos', fmtKg(c.kg)], ['Fletes', money(c.flete)], ['Gastos', money(c.gasto)], ['Resultado', money(c.res)]];
   const tw = (W - 2 * M - 4 * 3) / 5;
   tiles.forEach((tl, i) => {
     const x = M + i * (tw + 3); doc.setFillColor(...(i === 4 ? BRAND_RGB : PDF.soft)); doc.roundedRect(x, 48, tw, 20, 3, 3, 'F');
@@ -399,7 +405,7 @@ async function makeReport(){
   catch(e){ if (!e || e.code !== 'declined') toast('No se pudo guardar el informe.'); }
 }
 function dlButtons(t){
-  if (!st.dl) return [];
+  if (!st.dl || st.noExp) return [];
   return [h('button', {type:'button', class:'btn sm', onclick:() => makePdf(t)}, 'PDF'),
           t.scanId ? h('button', {type:'button', class:'btn sm', onclick:() => savePhoto(t)}, 'Foto') : null].filter(Boolean);
 }
@@ -410,8 +416,25 @@ $('#btnDlImg').addEventListener('click', async () => {
 });
 
 /* ---------- Mis viajes ---------- */
+function canMod(t){
+  const p = st.perm || {};
+  return !!(p.editar || (t._uid === st.uid && (p.registrar || p.gastos)) || st.isOwner);
+}
+function vueltaBtn(t){
+  if (!(st.perm && st.perm.registrar) || t.tramo === 'vuelta') return null;
+  return h('button', {type:'button', class:'btn sm', onclick:() => startVuelta(t)}, '+ Vuelta');
+}
+function startVuelta(t){
+  resetForm();
+  st.link = { uid:t._uid, id:t._id, viajeId:t.viajeId || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), needTag:!t.viajeId };
+  $('#f-fecha').value = t.fecha || ''; $('#f-origen').value = t.destino || ''; $('#f-destino').value = t.origen || '';
+  $('#f-camion').value = t.camion || ''; $('#f-carro').value = t.carro || ''; $('#f-conductor').value = t.conductor || '';
+  $('#f-producto').value = 'Vacío';
+  const b = $('#editBanner'); b.hidden = false; b.textContent = `Vuelta del viaje N° ${t.guia || '—'} (${t.destino || ''}). Pon el N° de guía de la vuelta y guarda.`;
+  $('#btnCancel').hidden = false; show('nuevo'); window.scrollTo({top:0}); $('#f-guia').focus();
+}
 function delButtons(t){
-  if (st.readOnly) return dlButtons(t);
+  if (!canMod(t)) return dlButtons(t);
   const key = t._uid + '/' + t._id;
   if (st.delKey === key) return [
     h('span', {class:'muted', style:'font-size:14px'}, '¿Eliminar este viaje?'),
@@ -420,6 +443,7 @@ function delButtons(t){
   ];
   return [
     ...dlButtons(t),
+    vueltaBtn(t),
     ...payBtn(t),
     h('button', {type:'button', class:'btn sm', onclick:() => { st._from = st._cur; startEdit(t); }}, 'Editar'),
     h('button', {type:'button', class:'btn sm del', onclick:() => { st.delKey = key; rerender(); }}, 'Eliminar')
@@ -437,6 +461,7 @@ function tripCard(t){
     h('div', {class:'r1'}, h('span', {class:'gn'}, 'N° ' + (t.guia || '—')), h('span', {class:'dt'}, `${fmtDate(t.fecha)} · ${t.hora || '—'}`)),
     h('div', {class:'dst'}, t.destino || '—'),
     h('div', {class:'meta'}, t.origen ? h('span', {}, 'Desde ' + t.origen) : null, meta.map(m => h('span', {}, m)),
+      t.tramo ? h('span', {class:'pill'}, t.tramo === 'vuelta' ? 'Vuelta' : 'Ida') : null,
       t.escaneada ? h('span', {class:'pill'}, 'Escaneada') : null,
       hasF ? h('span', {class:'money'}, CLP(t.flete)) : null,
       hasF ? h('span', {class:'pill ' + (t.pagado ? 'ok' : 'warn')}, t.pagado ? 'Pagado' : 'Por cobrar') : null),
@@ -451,7 +476,13 @@ function renderMine(){
     box.append(h('div', {class:'empty'}, h('p', {}, st.gotMine || !st.db ? 'Aún no registras viajes. Cuando guardes el primero, aparece aquí.' : 'Cargando tus viajes…'), h('button', {type:'button', class:'btn pri', onclick:() => show('nuevo')}, 'Registrar un viaje')));
     return;
   }
-  list.forEach(t => box.append(tripCard(t)));
+  const seen = new Set();
+  list.forEach(t => {
+    if (!t.viajeId){ box.append(tripCard(t)); return; }
+    if (seen.has(t.viajeId)) return; seen.add(t.viajeId);
+    const legs = list.filter(x => x.viajeId === t.viajeId).sort((a, b) => (a.tramo === 'ida' ? 0 : 1) - (b.tramo === 'ida' ? 0 : 1));
+    box.append(h('div', {class:'rt'}, h('div', {class:'rtl'}, 'Ida y vuelta'), legs.map(tripCard)));
+  });
 }
 
 /* ---------- Todos los viajes ---------- */
@@ -486,7 +517,7 @@ function renderAll(){
     const g = normG(t.guia), rep = g && dup.get(g) > 1;
     body.append(h('tr', {},
       h('td', {class:'mono'}, fmtDate(t.fecha)), h('td', {class:'mono'}, t.hora || '—'),
-      h('td', {class:'w'}, h('span', {class:'mono'}, t.guia || '—'), ' ', rep ? h('span', {class:'chip bad', title:'Otro viaje tiene este mismo N° de guía'}, 'Repetida') : null, t.escaneada ? h('span', {class:'chip'}, 'Escaneada') : null),
+      h('td', {class:'w'}, h('span', {class:'mono'}, t.guia || '—'), ' ', t.tramo ? h('span', {class:'chip'}, t.tramo === 'vuelta' ? 'Vuelta' : 'Ida') : null, ' ', rep ? h('span', {class:'chip bad', title:'Otro viaje tiene este mismo N° de guía'}, 'Repetida') : null, t.escaneada ? h('span', {class:'chip'}, 'Escaneada') : null),
       h('td', {class:'w'}, t.destino || '—'), h('td', {class:'w'}, t.origen || '—'), h('td', {class:'w'}, t.emisor || '—'), h('td', {}, t.producto || '—'),
       h('td', {class:'num mono'}, fmtKg(t.pesoKg)), h('td', {class:'w'}, t.conductor || '—'),
       h('td', {class:'mono'}, [t.camion, t.carro].filter(Boolean).join(' / ') || '—'),
@@ -582,7 +613,7 @@ function renderResumen(){
   if (!$('#resTiles')) return;
   const c = calc($('#rPer').value), tl = [];
   const tile = (k, v, cls) => h('div', {class:'tile ' + (cls || '')}, h('div', {class:'k'}, k), h('div', {class:'v'}, v));
-  $('#resTiles').replaceChildren(tile('Viajes', String(c.T.length)), tile('Kilos movidos', fmtKg(c.kg)), tile('Fletes', CLP(c.flete)), tile('Por cobrar', CLP(c.pend)),
+  $('#resTiles').replaceChildren(tile('Viajes', String(new Set(c.T.map(x => x.viajeId || x._id)).size)), tile('Kilos movidos', fmtKg(c.kg)), tile('Fletes', CLP(c.flete)), tile('Por cobrar', CLP(c.pend)),
     tile('Gastos', CLP(c.gasto)), tile('Resultado', CLP(c.res), 'hero' + (c.res < 0 ? ' neg' : '')));
   // viajes por mes (últimos 6)
   const now = new Date(), ms = [];
@@ -649,15 +680,17 @@ use('user').then(async u => {
   st.user = u;
   if (!u){ setNote('user', 'No se pudo identificar tu cuenta. Vuelve a iniciar sesión.', 'bad'); return; }
   const me = await u.me();
-  st.uid = me.id; st.isAdmin = !!me.canEdit; st.readOnly = !!me.readOnly;
+  st.uid = me.id; st.perm = me.perm || {}; st.isOwner = me.rol === 'admin'; st.isAdmin = !!me.canEdit; st.readOnly = !!me.readOnly;
   st.canWrite = await u.can('data.write');
   $('#whoName').textContent = me.name || ''; st.userName = me.name || '';
   const role = $('#whoRole'); role.hidden = false; role.textContent = me.rolLabel || 'Conductor';
   if (!$('#f-conductor').value && me.name) $('#f-conductor').value = me.name;
   if (st.isAdmin) $('#tab-todos').hidden = false;
   if (me.rol === 'admin') $('#tab-personas').hidden = false;
-  if (me.readOnly) $('#tab-nuevo').hidden = true;
-  if (me.rol !== 'conductor') show('resumen');
+  if (!st.perm.registrar) $('#tab-nuevo').hidden = true;
+  if (!st.perm.gastos){ const g = $('#gForm'); if (g) g.hidden = true; }
+  if (!st.perm.exportar){ for (const i of ['#btnCsv', '#btnInforme']){ const e = $(i); if (e) e.hidden = true; } st.noExp = true; }
+  if (me.rol !== 'conductor' || !st.perm.registrar) show(st.perm.registrar && me.rol !== 'contador' ? 'mis' : 'resumen');
   if (!st.uid) setNote('user', 'No se pudo identificar tu cuenta. Vuelve a iniciar sesión.', 'bad');
   else if (st.canWrite === false) setNote('perm', 'Tu cuenta es de solo lectura: no puede registrar viajes.', 'bad');
   $('#btnSave').disabled = !canSave(); maybeStart();
@@ -668,7 +701,7 @@ use('sample').then(async s => {
   if (!lim || !lim.images){ disableScan('La lectura automática de guías no está disponible en esta vista. Escribe los datos a mano.'); return; }
   st.sample = s;
 });
-use('downloads').then(d => { st.dl = d; $('#btnCsv').hidden = !d; $('#btnDlImg').hidden = !d || $('#thumb').hidden; rerender(); });
+use('downloads').then(d => { st.dl = d; $('#btnCsv').hidden = !d || !!st.noExp; $('#btnDlImg').hidden = !d || $('#thumb').hidden; rerender(); });
 use('assets').then(a => { st.assets = a; });
 $('#scanBox').hidden = false;
 })();
