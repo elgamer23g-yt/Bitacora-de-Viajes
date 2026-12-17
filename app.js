@@ -86,7 +86,8 @@ function startEdit(t){
   $('#f-producto').value = t.producto || ''; $('#f-peso').value = (typeof t.pesoKg === 'number') ? String(t.pesoKg).replace('.', ',') : '';
   $('#f-camion').value = t.camion || ''; $('#f-carro').value = t.carro || '';
   $('#f-obs').value = t.obs || ''; $('#f-conductor').value = t.conductor || '';
-  $('#f-flete').value = (typeof t.flete === 'number') ? String(t.flete) : ''; $('#f-pagado').checked = !!t.pagado;
+  $('#f-flete').value = (typeof t.flete === 'number') ? String(t.flete) : '';
+  $('#f-peaje').checked = !!t.peaje; for (const k of ['peajeMonto','kmIni','kmFin','pesoRec']) $('#f-' + k).value = (typeof t[k] === 'number') ? String(t[k]).replace('.', ',') : ''; $('#f-pagado').checked = !!t.pagado;
   const b = $('#editBanner'); b.hidden = false; b.textContent = `Editando el viaje con guía N° ${t.guia || '—'}. Guarda los cambios o cancela.`;
   $('#btnSave').textContent = 'Guardar cambios'; $('#btnCancel').hidden = false;
   checkDup(); show('nuevo'); window.scrollTo({top:0});
@@ -105,11 +106,14 @@ $('#form').addEventListener('submit', async e => {
   const pesoTxt = $('#f-peso').value.trim(), peso = parseNum(pesoTxt);
   if (pesoTxt && peso == null){ msg.textContent = 'El peso debe ser un número, por ejemplo 28500.'; $('#f-peso').focus(); return; }
   const fleteTxt = $('#f-flete').value.replace(/\D/g, ''), flete = fleteTxt ? Number(fleteTxt) : null;
+  const nv = id => { const v = $(id).value.trim(); return v ? parseNum(v) : null; };
+  const peajeMonto = nv('#f-peajeMonto'), kmIni = nv('#f-kmIni'), kmFin = nv('#f-kmFin'), pesoRec = nv('#f-pesoRec');
+  if (kmIni != null && kmFin != null && kmFin < kmIni){ msg.textContent = 'Los km al llegar no pueden ser menores que al salir.'; $('#f-kmFin').focus(); return; }
   const fecha = $('#f-fecha').value || todayISO(), hora = $('#f-hora').value || nowHM();
   const ed = st.editRef, nowISO = new Date().toISOString();
   const rec = { guia, fecha, hora, destino, origen:clean($('#f-origen').value), emisor:clean($('#f-emisor').value), producto:clean($('#f-producto').value, 60),
     pesoKg:peso, camion:clean($('#f-camion').value, 20).toUpperCase(), carro:clean($('#f-carro').value, 20).toUpperCase(), obs:clean($('#f-obs').value, 600),
-    conductor, flete, pagado:!!flete && $('#f-pagado').checked, escaneada: ed ? ed.escaneada || st.usedScan : st.usedScan,
+    conductor, flete, peaje:$('#f-peaje').checked || peajeMonto > 0, peajeMonto, kmIni, kmFin, pesoRec, pagado:!!flete && $('#f-pagado').checked, escaneada: ed ? ed.escaneada || st.usedScan : st.usedScan,
     createdAt: ed ? ed.createdAt : nowISO, updatedAt:nowISO };
   st.saving = true; $('#btnSave').disabled = true; msg.className = 'msg'; msg.textContent = 'Guardando…';
   try{
@@ -336,7 +340,8 @@ async function makePdf(t){
   }
   let y = 72;
   y = pdfCard(doc, W, y, 'Ruta', [{ l:'Fecha', v:fmtDate(t.fecha) }, { l:'Hora', v:t.hora }, { l:'Origen', v:t.origen, full:true }, { l:'Destino', v:t.destino, full:true, big:true }]);
-  y = pdfCard(doc, W, y, 'Carga', [{ l:'Producto', v:t.producto }, { l:'Peso', v:(typeof t.pesoKg === 'number') ? fmtKg(t.pesoKg) + ' kg' : '' }, { l:'Emisor de la guía', v:t.emisor, full:true }]);
+  y = pdfCard(doc, W, y, 'Carga', [{ l:'Producto', v:t.producto }, { l:'Peso', v:(typeof t.pesoKg === 'number') ? fmtKg(t.pesoKg) + ' kg' : '' }, { l:'Peso recibido', v:(typeof t.pesoRec === 'number') ? fmtKg(t.pesoRec) + ' kg' : '' }, { l:'Merma', v:(typeof t.pesoRec === 'number' && typeof t.pesoKg === 'number') ? fmtKg(t.pesoKg - t.pesoRec) + ' kg' : '' }, { l:'Emisor de la guía', v:t.emisor, full:true }]);
+  y = pdfCard(doc, W, y, 'Peaje y recorrido', [{ l:'Peaje', v:t.peaje ? 'Sí' + (t.peajeMonto ? ' · ' + money(t.peajeMonto) : '') : 'No' }, { l:'Km recorridos', v:(typeof t.kmIni === 'number' && typeof t.kmFin === 'number') ? fmtKg(t.kmFin - t.kmIni) + ' km' : '' }, { l:'Km al salir', v:(typeof t.kmIni === 'number') ? fmtKg(t.kmIni) : '' }, { l:'Km al llegar', v:(typeof t.kmFin === 'number') ? fmtKg(t.kmFin) : '' }]);
   y = pdfCard(doc, W, y, 'Vehículo y conductor', [{ l:'Patente camión', v:t.camion, mono:true }, { l:SECOND_LABEL, v:t.carro, mono:true }, { l:'Conductor', v:t.conductor, full:true }]);
   if (hasF) y = pdfCard(doc, W, y, 'Valor del flete', [{ l:'Monto', v:money(t.flete), mono:true, big:true }, { l:'Estado', v:t.pagado ? 'Pagado' : 'Pendiente de cobro' }]);
   if (t.obs) y = pdfCard(doc, W, y, 'Observaciones', [{ l:'Notas del viaje', v:t.obs, full:true, max:6 }]);
@@ -461,6 +466,9 @@ function tripCard(t){
     h('div', {class:'r1'}, h('span', {class:'gn'}, 'N° ' + (t.guia || '—')), h('span', {class:'dt'}, `${fmtDate(t.fecha)} · ${t.hora || '—'}`)),
     h('div', {class:'dst'}, t.destino || '—'),
     h('div', {class:'meta'}, t.origen ? h('span', {}, 'Desde ' + t.origen) : null, meta.map(m => h('span', {}, m)),
+      t.peaje ? h('span', {class:'pill'}, 'Peaje' + (t.peajeMonto ? ' ' + CLP(t.peajeMonto) : '')) : null,
+      (typeof t.kmIni === 'number' && typeof t.kmFin === 'number') ? h('span', {}, fmtKg(t.kmFin - t.kmIni) + ' km') : null,
+      (typeof t.pesoRec === 'number' && typeof t.pesoKg === 'number') ? h('span', {class:'pill ' + (t.pesoKg - t.pesoRec > 0 ? 'warn' : 'ok')}, 'Merma ' + fmtKg(t.pesoKg - t.pesoRec) + ' kg') : null,
       t.tramo ? h('span', {class:'pill'}, t.tramo === 'vuelta' ? 'Vuelta' : 'Ida') : null,
       t.escaneada ? h('span', {class:'pill'}, 'Escaneada') : null,
       hasF ? h('span', {class:'money'}, CLP(t.flete)) : null,
@@ -536,9 +544,9 @@ function rerender(){ renderMine(); renderAll(); }
 function csvCell(v, text){ let s = String(v ?? ''); if (text && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }
 $('#btnCsv').addEventListener('click', async () => {
   const rows = st._rows || []; if (!rows.length){ toast('No hay viajes para descargar.'); return; }
-  const head = ['Fecha','Hora','N° guía','Destino','Origen','Emisor','Carga','Peso (kg)','Patente camión','Patente remolque','Conductor','Observaciones','Escaneada','Flete (CLP)','Pagado'];
+  const head = ['Fecha','Hora','N° guía','Destino','Origen','Emisor','Carga','Peso (kg)','Patente camión','Patente remolque','Conductor','Observaciones','Escaneada','Flete (CLP)','Pagado','Peaje','Monto peaje','Km salida','Km llegada','Peso recibido (kg)','Tramo'];
   const lines = [head.map(x => csvCell(x)).join(';')];
-  rows.forEach(t => lines.push([fmtDate(t.fecha), t.hora, t.guia, t.destino, t.origen, t.emisor, t.producto, (typeof t.pesoKg === 'number' ? String(t.pesoKg).replace('.', ',') : ''), t.camion, t.carro, t.conductor, t.obs, t.escaneada ? 'Sí' : 'No', (typeof t.flete === 'number' ? t.flete : ''), (typeof t.flete === 'number' ? (t.pagado ? 'Sí' : 'No') : '')].map((v,i) => csvCell(v, i !== 7)).join(';')));
+  rows.forEach(t => lines.push([fmtDate(t.fecha), t.hora, t.guia, t.destino, t.origen, t.emisor, t.producto, (typeof t.pesoKg === 'number' ? String(t.pesoKg).replace('.', ',') : ''), t.camion, t.carro, t.conductor, t.obs, t.escaneada ? 'Sí' : 'No', (typeof t.flete === 'number' ? t.flete : ''), (typeof t.flete === 'number' ? (t.pagado ? 'Sí' : 'No') : ''), t.peaje ? 'Sí' : 'No', t.peajeMonto == null ? '' : t.peajeMonto, t.kmIni == null ? '' : t.kmIni, t.kmFin == null ? '' : t.kmFin, t.pesoRec == null ? '' : String(t.pesoRec).replace('.', ','), t.tramo || ''].map((v,i) => csvCell(v, i !== 7)).join(';')));
   try{ await st.dl.save({ filename:`${FILE_PREFIX}-${todayISO()}.csv`, data:'﻿' + lines.join('\r\n') }); toast('Archivo listo'); }
   catch(e){ if (!e || e.code !== 'declined') toast('No se pudo guardar el archivo.'); }
 });
@@ -732,13 +740,13 @@ function pendingPopup(){
 }
 
 /* ---------- Borrador automático ---------- */
-const DR = ['guia','fecha','hora','destino','origen','emisor','producto','peso','camion','carro','obs','conductor','flete'];
+const DR = ['peajeMonto','kmIni','kmFin','pesoRec','guia','fecha','hora','destino','origen','emisor','producto','peso','camion','carro','obs','conductor','flete'];
 const dKey = () => 'bv-borrador-' + (st.uid || '');
 let dT = null;
 function saveDraft(){
   if (!st.uid || st.editRef || st.link) return;
   try{
-    const o = {}; for (const k of DR) o[k] = $('#f-' + k).value; o.pagado = $('#f-pagado').checked; o.scan = !!st.usedScan;
+    const o = {}; for (const k of DR) o[k] = $('#f-' + k).value; o.pagado = $('#f-pagado').checked; o.peaje = $('#f-peaje').checked; o.scan = !!st.usedScan;
     if (!o.guia && !o.destino && !o.origen && !o.producto){ localStorage.removeItem(dKey()); localStorage.removeItem(dKey() + 'img'); return; }
     localStorage.setItem(dKey(), JSON.stringify(o));
   }catch(_){}
@@ -753,7 +761,7 @@ async function restoreDraft(){
   let o = null; try{ o = JSON.parse(localStorage.getItem(dKey()) || 'null'); }catch(_){}
   if (!o || st.editRef) return;
   for (const k of DR) if (o[k] != null) $('#f-' + k).value = o[k];
-  $('#f-pagado').checked = !!o.pagado; st.usedScan = !!o.scan;
+  $('#f-pagado').checked = !!o.pagado; $('#f-peaje').checked = !!o.peaje; st.usedScan = !!o.scan;
   try{
     const u = localStorage.getItem(dKey() + 'img');
     if (u){ const b = await (await fetch(u)).blob(); st.enh = b; st.scanBlob = b; st.draftImg = b; st.thumbUrl = URL.createObjectURL(b); $('#thumbImg').src = st.thumbUrl; $('#thumb').hidden = false; $('#btnDlImg').hidden = !st.dl; }
