@@ -4,7 +4,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const FILE_PREFIX = 'viajes';
 const st = { db:null, user:null, sample:null, dl:null, uid:null, isAdmin:false, canWrite:null,
-  my:[], all:new Map(), names:new Map(), subs:new Map(), editRef:null, usedScan:false,
+  my:[], myG:[], allG:new Map(), all:new Map(), names:new Map(), subs:new Map(), editRef:null, usedScan:false,
   assets:null, enh:null, scanBlob:null, scanCtl:null, thumbUrl:null, delKey:null, scanOff:false, saving:false, gotMine:false, gotAll:false };
 
 /* ---------- utilidades ---------- */
@@ -50,12 +50,12 @@ const use = n => (window.claude && window.claude.use) ? window.claude.use(n).cat
 
 /* ---------- pestañas ---------- */
 function show(v){
-  for (const k of ['nuevo','mis','todos','personas']){
+  for (const k of ['resumen','nuevo','mis','todos','gastos','personas']){
     $('#v-' + k).hidden = k !== v;
     $('#tab-' + k).setAttribute('aria-selected', String(k === v));
   }
 }
-for (const k of ['nuevo','mis','todos','personas']) $('#tab-' + k).addEventListener('click', () => show(k));
+for (const k of ['resumen','nuevo','mis','todos','gastos','personas']) $('#tab-' + k).addEventListener('click', () => show(k));
 
 /* ---------- formulario ---------- */
 const FIELDS = { guia:'#f-guia', fecha:'#f-fecha', hora:'#f-hora', destino:'#f-destino', origen:'#f-origen', emisor:'#f-emisor', producto:'#f-producto', pesoKg:'#f-peso', camion:'#f-camion', carro:'#f-carro' };
@@ -86,6 +86,7 @@ function startEdit(t){
   $('#f-producto').value = t.producto || ''; $('#f-peso').value = (typeof t.pesoKg === 'number') ? String(t.pesoKg).replace('.', ',') : '';
   $('#f-camion').value = t.camion || ''; $('#f-carro').value = t.carro || '';
   $('#f-obs').value = t.obs || ''; $('#f-conductor').value = t.conductor || '';
+  $('#f-flete').value = (typeof t.flete === 'number') ? String(t.flete) : ''; $('#f-pagado').checked = !!t.pagado;
   const b = $('#editBanner'); b.hidden = false; b.textContent = `Editando el viaje con guía N° ${t.guia || '—'}. Guarda los cambios o cancela.`;
   $('#btnSave').textContent = 'Guardar cambios'; $('#btnCancel').hidden = false;
   checkDup(); show('nuevo'); window.scrollTo({top:0});
@@ -103,11 +104,12 @@ $('#form').addEventListener('submit', async e => {
   if (!st.db || !st.uid){ msg.textContent = 'No hay conexión con el almacenamiento. Abre la plataforma con tu cuenta y recarga la página.'; return; }
   const pesoTxt = $('#f-peso').value.trim(), peso = parseNum(pesoTxt);
   if (pesoTxt && peso == null){ msg.textContent = 'El peso debe ser un número, por ejemplo 28500.'; $('#f-peso').focus(); return; }
+  const fleteTxt = $('#f-flete').value.replace(/\D/g, ''), flete = fleteTxt ? Number(fleteTxt) : null;
   const fecha = $('#f-fecha').value || todayISO(), hora = $('#f-hora').value || nowHM();
   const ed = st.editRef, nowISO = new Date().toISOString();
   const rec = { guia, fecha, hora, destino, origen:clean($('#f-origen').value), emisor:clean($('#f-emisor').value), producto:clean($('#f-producto').value, 60),
     pesoKg:peso, camion:clean($('#f-camion').value, 20).toUpperCase(), carro:clean($('#f-carro').value, 20).toUpperCase(), obs:clean($('#f-obs').value, 600),
-    conductor, escaneada: ed ? ed.escaneada || st.usedScan : st.usedScan,
+    conductor, flete, pagado:!!flete && $('#f-pagado').checked, escaneada: ed ? ed.escaneada || st.usedScan : st.usedScan,
     createdAt: ed ? ed.createdAt : nowISO, updatedAt:nowISO };
   st.saving = true; $('#btnSave').disabled = true; msg.className = 'msg'; msg.textContent = 'Guardando…';
   try{
@@ -270,48 +272,131 @@ async function savePhoto(t){
   try{ const b = await blobOf(t.scanId); await st.dl.save({ filename:`guia-${safeName(t.guia)}.jpg`, data:b }); toast('Foto lista'); }
   catch(e){ if (!e || e.code !== 'declined') toast('No se pudo descargar la foto.'); }
 }
+const PDF = { ink:[26,34,43], mut:[92,106,116], line:[212,221,218], soft:[240,246,244] };
+const money = n => '$' + Math.round(n || 0).toLocaleString('es-CL');
+function pdfBand(doc, W, title, sub, right){
+  doc.setFillColor(...BRAND_RGB); doc.rect(0, 0, W, 38, 'F');
+  doc.setFillColor(...ACCENT_RGB); doc.rect(0, 38, W, 2, 'F');
+  doc.setDrawColor(255, 255, 255); doc.setLineWidth(1.6); doc.setLineDashPattern([3, 3], 0); doc.line(W - 70, 33, W, 25); doc.setLineDashPattern([], 0);
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text(String(title).toUpperCase(), 14, 17);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text(sub, 14, 25);
+  if (right){ doc.setFontSize(9); doc.text(right, W - 14, 14, { align:'right' }); }
+}
+function pdfFooters(doc, W, text){
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++){
+    doc.setPage(i); doc.setDrawColor(...PDF.line); doc.setLineWidth(.3); doc.line(14, 287, W - 14, 287);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...PDF.mut);
+    doc.text(text, 14, 292); doc.text('Página ' + i + ' de ' + n, W - 14, 292, { align:'right' });
+  }
+}
+function pdfCard(doc, W, y, title, items){
+  const M = 14, inner = W - 2 * M - 10, colW = inner / 2, pos = []; let rowY = 0, col = 0, rowH = 0;
+  items.forEach(it => {
+    doc.setFont(it.mono ? 'courier' : 'helvetica', it.mono ? 'bold' : 'normal'); doc.setFontSize(it.big ? 13 : 11.5);
+    const lines = doc.splitTextToSize(String(it.v == null || it.v === '' ? '-' : it.v), it.full ? inner : colW - 4).slice(0, it.max || (it.full ? 3 : 2));
+    const hh = 8 + 5.4 * lines.length + 2;
+    if (it.full && col === 1){ rowY += rowH; rowH = 0; col = 0; }
+    pos.push({ it, lines, col:it.full ? 0 : col, y:rowY });
+    rowH = Math.max(rowH, hh);
+    if (it.full || col === 1){ rowY += rowH; rowH = 0; col = 0; } else col = 1;
+  });
+  rowY += rowH;
+  const H = rowY + 12;
+  if (y + H > 282){ doc.addPage('a4', 'p'); y = 18; }
+  doc.setDrawColor(...PDF.line); doc.setLineWidth(.35); doc.setFillColor(255, 255, 255); doc.roundedRect(M, y, W - 2 * M, H, 3, 3, 'FD');
+  doc.setFillColor(...ACCENT_RGB); doc.roundedRect(M, y + 4.5, 1.6, 6, .8, .8, 'F');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...BRAND_RGB); doc.text(title.toUpperCase(), M + 5, y + 9);
+  pos.forEach(p => {
+    const x = M + 5 + p.col * colW, yy = y + 17 + p.y;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...PDF.mut); doc.text(p.it.l.toUpperCase(), x, yy);
+    doc.setFont(p.it.mono ? 'courier' : 'helvetica', p.it.mono ? 'bold' : 'normal'); doc.setFontSize(p.it.big ? 13 : 11.5); doc.setTextColor(...PDF.ink);
+    doc.text(p.lines, x, yy + 5.6);
+  });
+  return y + H + 6;
+}
 async function makePdf(t){
   const J = window.jspdf && window.jspdf.jsPDF;
   if (!J){ toast('No se pudo cargar el generador de PDF. Recarga la página.'); return; }
-  const doc = new J({unit:'mm', format:'a4'}), W = 210, M = 16;
-  doc.setFillColor(...BRAND_RGB); doc.rect(0, 0, W, 30, 'F');
-  doc.setFillColor(...ACCENT_RGB); doc.rect(0, 30, W, 2.2, 'F');
-  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.text(BRAND_NAME.toUpperCase(), M, 14);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text('Registro de viaje y guía de despacho', M, 22);
-  doc.setTextColor(30, 34, 40); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('N° DE GUÍA', M, 46);
-  doc.setFont('courier', 'bold'); doc.setFontSize(26); doc.text(String(t.guia || '-'), M, 57);
-  const rows = [['Fecha', fmtDate(t.fecha)], ['Hora', t.hora || '-'], ['Destino', t.destino || '-'], ['Origen', t.origen || '-'], ['Emisor de la guía', t.emisor || '-'],
-    ['Carga', t.producto || '-'], ['Peso', (typeof t.pesoKg === 'number') ? fmtKg(t.pesoKg) + ' kg' : '-'], ['Patente camión', t.camion || '-'], [SECOND_LABEL, t.carro || '-'], ['Conductor', t.conductor || '-']];
-  let y = 70;
-  rows.forEach((r, i) => {
-    if (i % 2 === 0){ doc.setFillColor(243, 245, 247); doc.rect(M - 3, y - 6, W - 2 * M + 6, 10, 'F'); }
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(92, 102, 112); doc.text(r[0].toUpperCase(), M, y);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(12); doc.setTextColor(26, 29, 33);
-    doc.text(doc.splitTextToSize(String(r[1]), 120)[0], M + 56, y); y += 10;
-  });
-  if (t.obs){
-    y += 4; doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(92, 102, 112); doc.text('OBSERVACIONES', M, y); y += 6;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(26, 29, 33); doc.text(doc.splitTextToSize(t.obs, W - 2 * M).slice(0, 12), M, y);
+  const doc = new J({ unit:'mm', format:'a4' }), W = 210, M = 14;
+  pdfBand(doc, W, BRAND_NAME, 'Comprobante de viaje', 'Emitido el ' + fmtDate(todayISO()) + ' a las ' + nowHM());
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...PDF.mut); doc.text('N° DE GUÍA DE DESPACHO', M, 52);
+  doc.setFont('courier', 'bold'); doc.setFontSize(30); doc.setTextColor(...BRAND_RGB); doc.text(String(t.guia || '-'), M, 64);
+  const hasF = typeof t.flete === 'number' && t.flete > 0;
+  if (hasF){
+    const paid = !!t.pagado, label = paid ? 'PAGADO' : 'POR COBRAR';
+    doc.setFillColor(...(paid ? [46, 125, 79] : [217, 130, 43])); doc.roundedRect(W - M - 36, 50, 36, 9, 4.5, 4.5, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.text(label, W - M - 18, 56, { align:'center' });
   }
-  doc.setFontSize(8); doc.setTextColor(120, 128, 136);
-  doc.text('Datos ingresados por el conductor' + (t.escaneada ? ' y leídos desde la foto de la guía' : '') + '. Prevalece la guía original.', M, 281);
-  doc.text('Generado el ' + fmtDate(todayISO()) + ' a las ' + nowHM(), M, 286);
+  let y = 72;
+  y = pdfCard(doc, W, y, 'Ruta', [{ l:'Fecha', v:fmtDate(t.fecha) }, { l:'Hora', v:t.hora }, { l:'Origen', v:t.origen, full:true }, { l:'Destino', v:t.destino, full:true, big:true }]);
+  y = pdfCard(doc, W, y, 'Carga', [{ l:'Producto', v:t.producto }, { l:'Peso', v:(typeof t.pesoKg === 'number') ? fmtKg(t.pesoKg) + ' kg' : '' }, { l:'Emisor de la guía', v:t.emisor, full:true }]);
+  y = pdfCard(doc, W, y, 'Vehículo y conductor', [{ l:'Patente camión', v:t.camion, mono:true }, { l:SECOND_LABEL, v:t.carro, mono:true }, { l:'Conductor', v:t.conductor, full:true }]);
+  if (hasF) y = pdfCard(doc, W, y, 'Valor del flete', [{ l:'Monto', v:money(t.flete), mono:true, big:true }, { l:'Estado', v:t.pagado ? 'Pagado' : 'Pendiente de cobro' }]);
+  if (t.obs) y = pdfCard(doc, W, y, 'Observaciones', [{ l:'Notas del viaje', v:t.obs, full:true, max:6 }]);
   let noPhoto = false;
   if (t.scanId){
     try{
       const url = await asDataUrl(await blobOf(t.scanId));
       const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-      doc.addPage('a4', 'p');
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...BRAND_RGB); doc.text('GUÍA DE DESPACHO ESCANEADA - N° ' + (t.guia || '-'), M, 14);
-      const maxW = W - 2 * M, maxH = 297 - 34, r = Math.min(maxW / im.naturalWidth, maxH / im.naturalHeight);
-      const iw = im.naturalWidth * r, ih = im.naturalHeight * r;
-      doc.addImage(url, 'JPEG', (W - iw) / 2, 20, iw, ih);
+      doc.addPage('a4', 'p'); pdfBand(doc, W, BRAND_NAME, 'Guía de despacho escaneada - N° ' + (t.guia || '-'), '');
+      const maxW = W - 2 * M - 8, maxH = 297 - 40 - 28 - 8, r = Math.min(maxW / im.naturalWidth, maxH / im.naturalHeight);
+      const iw = im.naturalWidth * r, ih = im.naturalHeight * r, x = (W - iw) / 2;
+      doc.setDrawColor(...PDF.line); doc.setLineWidth(.4); doc.setFillColor(255, 255, 255); doc.roundedRect(x - 4, 48, iw + 8, ih + 8, 3, 3, 'FD');
+      doc.addImage(url, 'JPEG', x, 52, iw, ih);
     }catch(_){ noPhoto = true; }
   }
+  pdfFooters(doc, W, 'Datos ingresados por el conductor' + (t.escaneada ? ' y leídos desde la foto de la guía' : '') + '. Prevalece la guía original.');
   try{
     await st.dl.save({ filename:`${FILE_PREFIX}-guia-${safeName(t.guia)}.pdf`, data:doc.output('blob') });
     toast(noPhoto ? 'PDF listo, pero sin la foto de la guía.' : 'PDF listo');
   }catch(e){ if (!e || e.code !== 'declined') toast('No se pudo guardar el PDF.'); }
+}
+async function makeReport(){
+  const J = window.jspdf && window.jspdf.jsPDF;
+  if (!J){ toast('No se pudo cargar el generador de PDF. Recarga la página.'); return; }
+  const sel = $('#rPer'), c = calc(sel.value), label = sel.selectedOptions[0].textContent;
+  const doc = new J({ unit:'mm', format:'a4' }), W = 210, M = 14;
+  const rango = c.r[0] === '0000-01-01' ? 'Todos los viajes registrados' : fmtDate(c.r[0]) + ' al ' + (c.r[1] > todayISO() && sel.value !== 'anio' && sel.value !== 'ant' ? fmtDate(todayISO()) : fmtDate(c.r[1] === c.r[0].slice(0, 8) + '31' ? c.r[1] : c.r[1]));
+  pdfBand(doc, W, BRAND_NAME, 'Informe de viajes - ' + label, rango);
+  const tiles = [['Viajes', String(c.T.length)], ['Kilos', fmtKg(c.kg)], ['Fletes', money(c.flete)], ['Gastos', money(c.gasto)], ['Resultado', money(c.res)]];
+  const tw = (W - 2 * M - 4 * 3) / 5;
+  tiles.forEach((tl, i) => {
+    const x = M + i * (tw + 3); doc.setFillColor(...(i === 4 ? BRAND_RGB : PDF.soft)); doc.roundedRect(x, 48, tw, 20, 3, 3, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...(i === 4 ? [255, 255, 255] : PDF.mut)); doc.text(tl[0].toUpperCase(), x + 3, 55);
+    doc.setFont('courier', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...(i === 4 ? [255, 255, 255] : PDF.ink)); doc.text(doc.splitTextToSize(tl[1], tw - 5)[0], x + 3, 63);
+  });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...PDF.mut);
+  doc.text('Por cobrar: ' + money(c.pend) + '   |   Cobrado: ' + money(c.cobrado), M, 75);
+  const cols = [['Fecha', 17], ['Guía', 18], ['Destino', 45], ['Carga', 25], ['Kg', 16], ['Conductor', 28], ['Flete', 20], ['Estado', 13]];
+  const head = y => {
+    doc.setFillColor(...BRAND_RGB); doc.rect(M, y, W - 2 * M, 7, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(255, 255, 255);
+    let x = M + 1.5; cols.forEach(cl => { doc.text(cl[0].toUpperCase(), x, y + 4.8); x += cl[1]; }); return y + 7;
+  };
+  let y = head(82);
+  const rows = c.T.slice().sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+  const cut = (s, w) => { const l = doc.splitTextToSize(String(s || '-'), w - 2); return l[0] + (l.length > 1 ? '...' : ''); };
+  rows.forEach((t, i) => {
+    if (y > 276){ doc.addPage('a4', 'p'); y = head(16); }
+    if (i % 2 === 0){ doc.setFillColor(...PDF.soft); doc.rect(M, y, W - 2 * M, 6.4, 'F'); }
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...PDF.ink);
+    const hasF = typeof t.flete === 'number' && t.flete > 0;
+    const v = [fmtDate(t.fecha).slice(0, 10), t.guia, t.destino, t.producto, (typeof t.pesoKg === 'number') ? fmtKg(t.pesoKg) : '-', t.conductor, hasF ? money(t.flete) : '-', hasF ? (t.pagado ? 'Pagado' : 'Cobrar') : '-'];
+    let x = M + 1.5; v.forEach((s, k) => { doc.text(cut(s, cols[k][1]), x, y + 4.4); x += cols[k][1]; }); y += 6.4;
+  });
+  if (!rows.length){ doc.setFontSize(10); doc.setTextColor(...PDF.mut); doc.text('No hay viajes en este período.', M + 2, y + 8); y += 14; }
+  const byC = new Map(); c.G.forEach(g => byC.set(g.concepto || 'Otro', (byC.get(g.concepto || 'Otro') || 0) + (g.monto || 0)));
+  if (byC.size){
+    y += 10; if (y > 255){ doc.addPage('a4', 'p'); y = 20; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...BRAND_RGB); doc.text('GASTOS POR CONCEPTO', M, y); y += 4;
+    [...byC.entries()].sort((a, b) => b[1] - a[1]).forEach(([k, v], i) => {
+      if (i % 2 === 0){ doc.setFillColor(...PDF.soft); doc.rect(M, y, 90, 6.4, 'F'); }
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...PDF.ink); doc.text(k, M + 2, y + 4.4); doc.text(money(v), M + 88, y + 4.4, { align:'right' }); y += 6.4;
+    });
+  }
+  pdfFooters(doc, W, 'Informe generado el ' + fmtDate(todayISO()) + ' a las ' + nowHM() + '. Valores en pesos chilenos.');
+  try{ await st.dl.save({ filename:`${FILE_PREFIX}-informe-${todayISO()}.pdf`, data:doc.output('blob') }); toast('Informe listo'); }
+  catch(e){ if (!e || e.code !== 'declined') toast('No se pudo guardar el informe.'); }
 }
 function dlButtons(t){
   if (!st.dl) return [];
@@ -335,6 +420,7 @@ function delButtons(t){
   ];
   return [
     ...dlButtons(t),
+    ...payBtn(t),
     h('button', {type:'button', class:'btn sm', onclick:() => { st._from = st._cur; startEdit(t); }}, 'Editar'),
     h('button', {type:'button', class:'btn sm del', onclick:() => { st.delKey = key; rerender(); }}, 'Eliminar')
   ];
@@ -346,10 +432,14 @@ async function remove(t){
 }
 function tripCard(t){
   const meta = [t.producto, (typeof t.pesoKg === 'number') ? fmtKg(t.pesoKg) + ' kg' : '', t.camion, t.carro].filter(Boolean);
-  return h('article', {class:'trip'},
+  const hasF = typeof t.flete === 'number' && t.flete > 0;
+  return h('article', {class:'trip' + (hasF && !t.pagado ? ' cobrar' : '')},
     h('div', {class:'r1'}, h('span', {class:'gn'}, 'N° ' + (t.guia || '—')), h('span', {class:'dt'}, `${fmtDate(t.fecha)} · ${t.hora || '—'}`)),
     h('div', {class:'dst'}, t.destino || '—'),
-    h('div', {class:'meta'}, t.origen ? h('span', {}, 'Desde ' + t.origen) : null, meta.map(m => h('span', {}, m)), t.escaneada ? h('span', {class:'chip'}, 'Escaneada') : null),
+    h('div', {class:'meta'}, t.origen ? h('span', {}, 'Desde ' + t.origen) : null, meta.map(m => h('span', {}, m)),
+      t.escaneada ? h('span', {class:'pill'}, 'Escaneada') : null,
+      hasF ? h('span', {class:'money'}, CLP(t.flete)) : null,
+      hasF ? h('span', {class:'pill ' + (t.pagado ? 'ok' : 'warn')}, t.pagado ? 'Pagado' : 'Por cobrar') : null),
     t.obs ? h('div', {class:'meta'}, t.obs) : null,
     h('div', {class:'acts'}, delButtons(t)));
 }
@@ -405,6 +495,7 @@ function renderAll(){
   const em = $('#allEmpty');
   if (!rows.length){ em.hidden = false; em.replaceChildren(h('p', {}, all.length ? 'Ningún viaje coincide con los filtros.' : (st.gotAll ? 'Todavía no hay viajes registrados. Aparecerán aquí cuando los conductores guarden el primero.' : 'Cargando viajes…'))); }
   else em.hidden = true;
+  renderResumen(); renderGastos();
 }
 for (const id of ['#q','#fDrv','#fFrom','#fTo']) { $(id).addEventListener('input', renderAll); $(id).addEventListener('change', renderAll); }
 $('#btnClear').addEventListener('click', () => { $('#q').value = ''; $('#fDrv').value = ''; $('#fFrom').value = ''; $('#fTo').value = ''; renderAll(); });
@@ -414,9 +505,9 @@ function rerender(){ renderMine(); renderAll(); }
 function csvCell(v, text){ let s = String(v ?? ''); if (text && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }
 $('#btnCsv').addEventListener('click', async () => {
   const rows = st._rows || []; if (!rows.length){ toast('No hay viajes para descargar.'); return; }
-  const head = ['Fecha','Hora','N° guía','Destino','Origen','Emisor','Carga','Peso (kg)','Patente camión','Patente remolque','Conductor','Observaciones','Escaneada'];
+  const head = ['Fecha','Hora','N° guía','Destino','Origen','Emisor','Carga','Peso (kg)','Patente camión','Patente remolque','Conductor','Observaciones','Escaneada','Flete (CLP)','Pagado'];
   const lines = [head.map(x => csvCell(x)).join(';')];
-  rows.forEach(t => lines.push([fmtDate(t.fecha), t.hora, t.guia, t.destino, t.origen, t.emisor, t.producto, (typeof t.pesoKg === 'number' ? String(t.pesoKg).replace('.', ',') : ''), t.camion, t.carro, t.conductor, t.obs, t.escaneada ? 'Sí' : 'No'].map((v,i) => csvCell(v, i !== 7)).join(';')));
+  rows.forEach(t => lines.push([fmtDate(t.fecha), t.hora, t.guia, t.destino, t.origen, t.emisor, t.producto, (typeof t.pesoKg === 'number' ? String(t.pesoKg).replace('.', ',') : ''), t.camion, t.carro, t.conductor, t.obs, t.escaneada ? 'Sí' : 'No', (typeof t.flete === 'number' ? t.flete : ''), (typeof t.flete === 'number' ? (t.pagado ? 'Sí' : 'No') : '')].map((v,i) => csvCell(v, i !== 7)).join(';')));
   try{ await st.dl.save({ filename:`${FILE_PREFIX}-${todayISO()}.csv`, data:'﻿' + lines.join('\r\n') }); toast('Archivo listo'); }
   catch(e){ if (!e || e.code !== 'declined') toast('No se pudo guardar el archivo.'); }
 });
@@ -430,7 +521,8 @@ function maybeStart(){
     const timer = setTimeout(() => { if (!st.gotMine) setNote('load', 'Los datos tardan en responder. Si no aparecen, revisa tu conexión.'); }, 10000);
     st.db.collection(`trips/${st.uid}/items`).orderBy('createdAt','desc').limit(300).onSnapshot(snap => {
       st.gotMine = true; clearTimeout(timer); setNote('load', '');
-      st.my = snap.docs.map(d => ({ ...d.data(), _id:d.id, _uid:st.uid })); checkDup(); rerender();
+      const arr = snap.docs.map(d => ({ ...d.data(), _id:d.id, _uid:st.uid }));
+      st.my = arr.filter(x => x.tipo !== 'gasto'); st.myG = arr.filter(x => x.tipo === 'gasto'); checkDup(); rerender();
     }, () => { clearTimeout(timer); setNote('load', 'No se pudieron cargar tus viajes. Recarga la página.', 'bad'); });
   }
   if (st.isAdmin && !startedAll){
@@ -441,19 +533,113 @@ function maybeStart(){
         ids.add(d.id); st.names.set(d.id, String((d.data() || {}).conductor || ''));
         if (!st.subs.has(d.id) && st.subs.size < 60){
           st.subs.set(d.id, st.db.collection(`trips/${d.id}/items`).orderBy('createdAt','desc').limit(500).onSnapshot(s => {
-            st.all.set(d.id, s.docs.map(x => ({ ...x.data(), _id:x.id, _uid:d.id }))); renderAll();
+            const arr = s.docs.map(x => ({ ...x.data(), _id:x.id, _uid:d.id }));
+            st.all.set(d.id, arr.filter(x => x.tipo !== 'gasto')); st.allG.set(d.id, arr.filter(x => x.tipo === 'gasto')); renderAll();
           }, () => {}));
         }
       });
-      for (const [id, un] of st.subs) if (!ids.has(id)){ un(); st.subs.delete(id); st.all.delete(id); }
+      for (const [id, un] of st.subs) if (!ids.has(id)){ un(); st.subs.delete(id); st.all.delete(id); st.allG.delete(id); }
       renderAll();
     }, () => setNote('all', 'No se pudo cargar la lista de conductores.', 'bad'));
   }
 }
 
+/* ---------- Cobros, resumen y gastos ---------- */
+const CLP = n => '$' + Math.round(n || 0).toLocaleString('es-CL');
+const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+function payBtn(t){
+  if (!(typeof t.flete === 'number' && t.flete > 0) || !st.db) return [];
+  return [h('button', {type:'button', class:'btn sm', onclick:async () => {
+    const { _id, _uid, ...rest } = t;
+    try{ await st.db.doc(`trips/${_uid}/items/${_id}`).set({ ...rest, pagado:!t.pagado, updatedAt:new Date().toISOString() }); toast(t.pagado ? 'Marcado por cobrar' : 'Marcado como pagado'); }
+    catch(_){ toast('No se pudo actualizar el pago.'); }
+  }}, t.pagado ? 'Marcar por cobrar' : 'Marcar pagado')];
+}
+function periodRange(v){
+  const d = new Date(), y = d.getFullYear(), m = d.getMonth(), iso = (yy, mm, dd) => `${yy}-${pad(mm + 1)}-${pad(dd)}`;
+  if (v === 'mes') return [iso(y, m, 1), iso(y, m, 31)];
+  if (v === 'ant'){ const pm = m ? m - 1 : 11, py = m ? y : y - 1; return [iso(py, pm, 1), iso(py, pm, 31)]; }
+  if (v === '30'){ const f = new Date(d.getTime() - 29 * 864e5); return [iso(f.getFullYear(), f.getMonth(), f.getDate()), todayISO()]; }
+  if (v === 'anio') return [`${y}-01-01`, `${y}-12-31`];
+  return ['0000-01-01', '9999-12-31'];
+}
+const scopeTrips = () => st.isAdmin ? allTrips() : st.my;
+const scopeG = () => st.isAdmin ? [].concat(...st.allG.values()) : st.myG;
+function calc(v){
+  const r = periodRange(v), inR = f => (f || '') >= r[0] && (f || '') <= r[1];
+  const T = scopeTrips().filter(t => inR(t.fecha)), G = scopeG().filter(x => inR(x.fecha));
+  const kg = T.reduce((s, t) => s + (typeof t.pesoKg === 'number' ? t.pesoKg : 0), 0);
+  const flete = T.reduce((s, t) => s + (t.flete || 0), 0), cobrado = T.reduce((s, t) => s + (t.pagado ? (t.flete || 0) : 0), 0);
+  const gasto = G.reduce((s, x) => s + (x.monto || 0), 0);
+  return { r, T, G, kg, flete, cobrado, pend:flete - cobrado, gasto, res:flete - gasto };
+}
+function lrows(box, rows, empty){
+  box.replaceChildren();
+  if (!rows.length){ box.append(h('p', {class:'muted', style:'font-size:14px'}, empty)); return; }
+  rows.forEach(([a, b]) => box.append(h('div', {class:'lrow'}, h('span', {}, a), h('b', {}, b))));
+}
+function renderResumen(){
+  if (!$('#resTiles')) return;
+  const c = calc($('#rPer').value), tl = [];
+  const tile = (k, v, cls) => h('div', {class:'tile ' + (cls || '')}, h('div', {class:'k'}, k), h('div', {class:'v'}, v));
+  $('#resTiles').replaceChildren(tile('Viajes', String(c.T.length)), tile('Kilos movidos', fmtKg(c.kg)), tile('Fletes', CLP(c.flete)), tile('Por cobrar', CLP(c.pend)),
+    tile('Gastos', CLP(c.gasto)), tile('Resultado', CLP(c.res), 'hero' + (c.res < 0 ? ' neg' : '')));
+  // viajes por mes (últimos 6)
+  const now = new Date(), ms = [];
+  for (let i = 5; i >= 0; i--){ const d = new Date(now.getFullYear(), now.getMonth() - i, 1); ms.push({ key:`${d.getFullYear()}-${pad(d.getMonth() + 1)}`, m:MESES[d.getMonth()], n:0 }); }
+  scopeTrips().forEach(t => { const x = ms.find(o => o.key === (t.fecha || '').slice(0, 7)); if (x) x.n++; });
+  const mx = Math.max(1, ...ms.map(o => o.n));
+  $('#resBars').replaceChildren(...ms.map(o => h('div', {class:'b'}, h('div', {class:'col'}, h('div', {class:'fill' + (o.n ? '' : ' zero'), style:`height:${Math.round(o.n / mx * 100)}%`})), h('div', {class:'n'}, String(o.n)), h('div', {class:'m'}, o.m))));
+  const dm = new Map(); c.T.forEach(t => { const k = clean(t.destino, 60) || '—'; dm.set(k, (dm.get(k) || 0) + 1); });
+  lrows($('#resDest'), [...dm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => [k, n + (n === 1 ? ' viaje' : ' viajes')]), 'Sin viajes en este período.');
+  $('#resDrvP').hidden = !st.isAdmin;
+  if (st.isAdmin){
+    const cm = new Map(); c.T.forEach(t => { const k = t.conductor || '—', o = cm.get(k) || { n:0, f:0 }; o.n++; o.f += t.flete || 0; cm.set(k, o); });
+    lrows($('#resDrv'), [...cm.entries()].sort((a, b) => b[1].n - a[1].n).map(([k, o]) => [k, o.n + ' · ' + CLP(o.f)]), 'Sin viajes en este período.');
+  }
+}
+$('#rPer').addEventListener('change', renderResumen);
+$('#btnInforme').addEventListener('click', () => { if (!st.dl){ toast('La descarga no está disponible.'); return; } makeReport(); });
+
+const CONCEPTOS = ['Combustible', 'Peajes', 'Mantención', 'Neumáticos', 'Alimentación', 'Otro'];
+CONCEPTOS.forEach(c => $('#g-con').append(h('option', {value:c}, c)));
+function renderGastos(){
+  if (!$('#gList')) return;
+  const ro = !!st.readOnly; $('#gForm').hidden = ro;
+  const list = scopeG().slice().sort((a, b) => ((b.fecha || '') + (b.createdAt || '')).localeCompare((a.fecha || '') + (a.createdAt || '')));
+  const c = calc('mes');
+  $('#gTotal').textContent = list.length ? `Este mes: ${CLP(c.gasto)} en ${c.G.length} ${c.G.length === 1 ? 'gasto' : 'gastos'}.` : '';
+  const box = $('#gList'); box.replaceChildren();
+  if (!list.length){ box.append(h('div', {class:'empty'}, h('p', {}, st.gotMine ? 'Aún no hay gastos registrados.' : 'Cargando…'))); return; }
+  list.slice(0, 80).forEach(g => {
+    const key = g._uid + '/' + g._id, sure = st.delGKey === key;
+    box.append(h('div', {class:'gitem'},
+      h('div', {class:'t'}, h('b', {}, g.concepto || 'Gasto'), h('small', {}, [fmtDate(g.fecha), g.nota, st.isAdmin ? g.conductor : ''].filter(Boolean).join(' · '))),
+      h('div', {style:'display:flex;gap:8px;align-items:center'}, h('span', {class:'money'}, CLP(g.monto)),
+        ro ? null : (sure ? [h('button', {type:'button', class:'btn sm del', onclick:async () => { try{ await st.db.doc(`trips/${g._uid}/items/${g._id}`).delete(); st.delGKey = null; toast('Gasto eliminado'); }catch(_){ toast('No se pudo eliminar.'); } }}, 'Sí'), h('button', {type:'button', class:'btn sm', onclick:() => { st.delGKey = null; renderGastos(); }}, 'No')]
+          : h('button', {type:'button', class:'btn sm del', onclick:() => { st.delGKey = key; renderGastos(); }}, 'Eliminar')))));
+  });
+}
+$('#g-fecha').value = todayISO();
+$('#gForm').addEventListener('submit', async e => {
+  e.preventDefault(); const msg = $('#gMsg'); msg.className = 'msg bad';
+  const digits = $('#g-monto').value.replace(/\D/g, ''), monto = digits ? Number(digits) : 0;
+  if (!monto){ msg.textContent = 'Escribe el monto.'; $('#g-monto').focus(); return; }
+  if (!st.db || !st.uid){ msg.textContent = 'No hay conexión. Recarga la página.'; return; }
+  const nowISO = new Date().toISOString(), conductor = clean($('#f-conductor').value, 80) || st.userName || 'Sin nombre';
+  const rec = { tipo:'gasto', concepto:$('#g-con').value, monto, fecha:$('#g-fecha').value || todayISO(), nota:clean($('#g-nota').value, 120), conductor, conductorId:st.uid, createdAt:nowISO, updatedAt:nowISO };
+  $('#gSave').disabled = true; msg.className = 'msg'; msg.textContent = 'Guardando…';
+  try{
+    await st.db.doc(`trips/${st.uid}`).set({ conductor, updatedAt:nowISO });
+    await st.db.collection(`trips/${st.uid}/items`).doc().set(rec);
+    $('#g-monto').value = ''; $('#g-nota').value = ''; msg.textContent = ''; toast('Gasto guardado');
+  }catch(_){ msg.className = 'msg bad'; msg.textContent = 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.'; }
+  finally{ $('#gSave').disabled = false; }
+});
+
 /* ---------- inicio ---------- */
 st._cur = 'mis';
-for (const k of ['nuevo','mis','todos','personas']) $('#tab-' + k).addEventListener('click', () => { st._cur = k; });
+for (const k of ['resumen','nuevo','mis','todos','gastos','personas']) $('#tab-' + k).addEventListener('click', () => { st._cur = k; });
 try{ const c = localStorage.getItem('conductor'); if (c) $('#f-conductor').value = c; }catch(_){}
 $('#whoName').textContent = '';
 renderMine();
@@ -465,11 +651,13 @@ use('user').then(async u => {
   const me = await u.me();
   st.uid = me.id; st.isAdmin = !!me.canEdit; st.readOnly = !!me.readOnly;
   st.canWrite = await u.can('data.write');
-  $('#whoName').textContent = me.name || '';
+  $('#whoName').textContent = me.name || ''; st.userName = me.name || '';
   const role = $('#whoRole'); role.hidden = false; role.textContent = me.rolLabel || 'Conductor';
   if (!$('#f-conductor').value && me.name) $('#f-conductor').value = me.name;
   if (st.isAdmin) $('#tab-todos').hidden = false;
   if (me.rol === 'admin') $('#tab-personas').hidden = false;
+  if (me.readOnly) $('#tab-nuevo').hidden = true;
+  if (me.rol !== 'conductor') show('resumen');
   if (!st.uid) setNote('user', 'No se pudo identificar tu cuenta. Vuelve a iniciar sesión.', 'bad');
   else if (st.canWrite === false) setNote('perm', 'Tu cuenta es de solo lectura: no puede registrar viajes.', 'bad');
   $('#btnSave').disabled = !canSave(); maybeStart();

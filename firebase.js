@@ -27,12 +27,17 @@ const sampleApi = {
     let res = null, msg = '';
     for (const name of ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash']){
       try{
-        const model = mod.getGenerativeModel(ai, { model:name, generationConfig:{ responseMimeType:'application/json', temperature:0 } });
-        res = await model.generateContent([prompt, { inlineData:{ mimeType:img.type || 'image/jpeg', data:b64 } }]);
+        const cfg = { responseMimeType:'application/json', temperature:0 };
+        if (name === 'gemini-2.5-flash') cfg.thinkingConfig = { thinkingBudget:0 };
+        const model = mod.getGenerativeModel(ai, { model:name, generationConfig:cfg });
+        res = await Promise.race([
+          model.generateContent([prompt, { inlineData:{ mimeType:img.type || 'image/jpeg', data:b64 } }]),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('Tiempo agotado (60 s) esperando a Gemini')), 60000))
+        ]);
         break;
       }catch(e){
         console.error('IA', name, e); msg = String((e && e.message) || e);
-        if (!/404|not found|NOT_FOUND|no longer available|deprecated|not supported/i.test(msg)) break;
+        if (!/404|not found|NOT_FOUND|no longer available|deprecated|not supported|thinking/i.test(msg)) break;
       }
     }
     if (!res) throw { code: /429|quota|RESOURCE_EXHAUSTED/i.test(msg) ? 'rate_limited' : (/403|PERMISSION|has not been used|not enabled/i.test(msg) ? 'not_granted' : 'upstream_error'), detail:msg };

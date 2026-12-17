@@ -2,6 +2,8 @@
 
 Página para que los conductores registren sus viajes. Se puede sacar una foto a la guía de despacho y los datos se rellenan solos (Gemini). Funciona gratis con **GitHub Pages** (la página) y **Firebase** (login, base de datos y lectura de guías).
 
+Módulos: Resumen (totales, gráfico por mes, informe PDF), Nuevo viaje (con lectura de guía), Mis viajes (con cobro de fletes), Gastos, Todos los viajes y Personas.
+
 Roles:
 - **Administrador** (tú): ve todos los viajes, agrega personas, importa viajes.
 - **Contador**: ve todos los viajes y descarga CSV/PDF. No modifica nada.
