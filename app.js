@@ -688,7 +688,7 @@ use('user').then(async u => {
   st.user = u;
   if (!u){ setNote('user', 'No se pudo identificar tu cuenta. Vuelve a iniciar sesión.', 'bad'); return; }
   const me = await u.me();
-  st.uid = me.id; st.perm = me.perm || {}; st.isOwner = me.rol === 'admin'; st.isAdmin = !!me.canEdit; st.readOnly = !!me.readOnly;
+  st.uid = me.id; st.perm = me.perm || (me.canEdit ? { verTodos:true, registrar:true, gastos:true, editar:true, exportar:true } : { registrar:true, gastos:true, exportar:true }); st.isOwner = me.rol === 'admin'; st.isAdmin = !!me.canEdit; st.readOnly = !!me.readOnly;
   st.canWrite = await u.can('data.write');
   $('#whoName').textContent = me.name || ''; st.userName = me.name || '';
   const role = $('#whoRole'); role.hidden = false; role.textContent = me.rolLabel || 'Conductor';

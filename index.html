@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-palette="indigo">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -194,6 +194,8 @@ img{max-width:100%}
 
 </style>
 <link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="tema.css">
+<script src="tema.js"></script>
 </head>
 <body>
 <div id="auth" class="authov" hidden>
@@ -220,7 +222,9 @@ img{max-width:100%}
     <svg viewBox="0 0 48 48" role="img" aria-label="Bitácora de viajes" fill="none" stroke-linecap="round"><path d="M8 36C18 36 16 12 26 12S34 36 40 36" stroke="var(--lg1)" stroke-width="5"/><circle cx="8" cy="36" r="4.5" fill="var(--lg2)"/><circle cx="40" cy="36" r="4.5" fill="var(--lg2)"/></svg>
     <div><div class="nm">Bitácora de viajes</div><div class="sb">Registro de conductores</div></div>
   </div>
-  <div class="who"><b id="whoName"></b><span class="role" id="whoRole" hidden></span><button type="button" class="btn sm" id="btnOut" hidden>Salir</button></div>
+  <div class="who"><b id="whoName"></b><span class="role" id="whoRole" hidden></span><button type="button" class="btn sm" id="btnOut" hidden>Salir</button>
+    <div class="tools"><button type="button" class="tbtn" id="btnTema" aria-label="Cambiar tema" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor"/></svg></button>
+      <div class="tpanel" id="tPanel" hidden><div><h4>Modo</h4><div class="seg"><button type="button" data-tema="auto">Auto</button><button type="button" data-tema="light">Claro</button><button type="button" data-tema="dark">Oscuro</button></div></div><div><h4>Color</h4><div class="sw"><button type="button" data-pal="indigo" style="background:#4057D6" aria-label="Índigo"></button><button type="button" data-pal="oceano" style="background:#0B7FA8" aria-label="Océano"></button><button type="button" data-pal="violeta" style="background:#7A47E0" aria-label="Violeta"></button><button type="button" data-pal="aj" style="background:#1B365D" aria-label="Azul A.J."></button></div></div></div></div></div>
 </div></header>
 
 <div class="wrap">
