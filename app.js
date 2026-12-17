@@ -217,7 +217,9 @@ async function scan(file){
     const code = e && e.code;
     if (code === 'cancelled'){ setScan(''); return; }
     if (HIDE_CODES.has(code)){ disableScan('La lectura automática no está disponible o no fue autorizada. Escribe los datos a mano.'); return; }
-    setScan(COPY[code] || COPY.upstream_error);
+    console.error('Lectura de guía:', e);
+    const det = (e && (e.detail || e.message)) ? ' [' + String(e.detail || e.message).slice(0, 220) + ']' : '';
+    setScan((COPY[code] || COPY.upstream_error) + det);
   }finally{ st.scanCtl = null; }
 }
 function disableScan(text){ st.scanOff = true; $('#scanBox').hidden = true; setNote('scan', text); }
