@@ -107,3 +107,8 @@ form#form,#gForm,.panel{background:var(--surface);border:1px solid var(--line);b
 .rt{border:2px solid var(--line);border-left:5px solid #D99B26;padding:8px;margin-bottom:12px;display:grid;gap:8px;background:var(--surface)}
 .rt>.rtl{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .rt .trip{margin:0}
+
+.pop{position:fixed;inset:0;background:rgba(10,20,40,.6);z-index:80;display:grid;place-items:center;padding:16px}
+.popbox{background:var(--surface,#fff);max-width:480px;width:100%;max-height:85vh;overflow:auto;padding:18px;display:grid;gap:12px;border-top:5px solid #D99B26}
+.popbox h2{margin:0;font-size:20px}
+.popit{display:grid;gap:8px;padding:10px 0;border-top:1px solid var(--line)}

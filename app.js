@@ -91,7 +91,7 @@ function startEdit(t){
   $('#btnSave').textContent = 'Guardar cambios'; $('#btnCancel').hidden = false;
   checkDup(); show('nuevo'); window.scrollTo({top:0});
 }
-$('#btnCancel').addEventListener('click', () => { resetForm(); show(st.isAdmin && st._from === 'todos' ? 'todos' : 'mis'); });
+$('#btnCancel').addEventListener('click', () => { clearDraft(); resetForm(); show(st.isAdmin && st._from === 'todos' ? 'todos' : 'mis'); });
 
 $('#form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -135,7 +135,7 @@ $('#form').addEventListener('submit', async e => {
     }
     try{ localStorage.setItem('conductor', conductor); }catch(_){}
     const back = ed && st._from === 'todos' ? 'todos' : 'mis';
-    resetForm(); toast(ed ? 'Cambios guardados' : 'Viaje guardado'); show(back);
+    clearDraft(); resetForm(); toast(ed ? 'Cambios guardados' : 'Viaje guardado'); show(back);
   }catch(err){
     msg.className = 'msg bad';
     msg.textContent = (err && err.code === 'invalid_argument') ? 'Tu cuenta no tiene permiso para guardar viajes. Pide al administrador que te invite como colaborador.' :
@@ -216,7 +216,7 @@ async function scan(file){
     st.thumbUrl = URL.createObjectURL(st.enh || blob); $('#thumbImg').src = st.thumbUrl; $('#thumb').hidden = false; $('#btnDlImg').hidden = !st.dl;
     const d = await st.sample.json(PROMPT, { images:blob, modelTier:'default', signal:ctl.signal });
     if (!d || typeof d !== 'object' || d.legible === false){ setScan('No parece una guía de despacho o no se lee bien. Prueba con más luz y la hoja completa dentro de la foto.'); return; }
-    const n = applyScan(d);
+    const n = applyScan(d); saveDraft();
     if (!n){ setScan('No se pudo leer ningún dato. Prueba con otra foto o escribe los datos a mano.'); return; }
     st.usedScan = true; checkDup();
     setScan(`Se leyeron ${n} datos. Revisa los campos marcados «De la guía» antes de guardar: la lectura puede tener errores.`);
@@ -553,7 +553,7 @@ function maybeStart(){
     st.db.collection(`trips/${st.uid}/items`).orderBy('createdAt','desc').limit(300).onSnapshot(snap => {
       st.gotMine = true; clearTimeout(timer); setNote('load', '');
       const arr = snap.docs.map(d => ({ ...d.data(), _id:d.id, _uid:st.uid }));
-      st.my = arr.filter(x => x.tipo !== 'gasto'); st.myG = arr.filter(x => x.tipo === 'gasto'); checkDup(); rerender();
+      st.my = arr.filter(x => x.tipo !== 'gasto'); st.myG = arr.filter(x => x.tipo === 'gasto'); checkDup(); rerender(); if (!st.pendChecked){ st.pendChecked = true; setTimeout(pendingPopup, 600); }
     }, () => { clearTimeout(timer); setNote('load', 'No se pudieron cargar tus viajes. Recarga la página.', 'bad'); });
   }
   if (st.isAdmin && !startedAll){
@@ -684,6 +684,7 @@ use('user').then(async u => {
   st.canWrite = await u.can('data.write');
   $('#whoName').textContent = me.name || ''; st.userName = me.name || '';
   const role = $('#whoRole'); role.hidden = false; role.textContent = me.rolLabel || 'Conductor';
+  await restoreDraft();
   if (!$('#f-conductor').value && me.name) $('#f-conductor').value = me.name;
   if (st.isAdmin) $('#tab-todos').hidden = false;
   if (me.rol === 'admin') $('#tab-personas').hidden = false;
@@ -705,3 +706,59 @@ use('downloads').then(d => { st.dl = d; $('#btnCsv').hidden = !d || !!st.noExp; 
 use('assets').then(a => { st.assets = a; });
 $('#scanBox').hidden = false;
 })();
+
+/* ---------- Aviso de viajes sin vuelta ---------- */
+function pendingPopup(){
+  if (!st.perm || !st.perm.registrar) return;
+  const cut = Date.now() - 30 * 864e5, byKey = new Map();
+  for (const t of st.my){ const k = t.viajeId || t._id; (byKey.get(k) || byKey.set(k, []).get(k)).push(t); }
+  const pend = [];
+  for (const legs of byKey.values()){
+    if (legs.some(l => l.tramo === 'vuelta' || l.sinVuelta)) continue;
+    const t = legs[0]; if (new Date((t.fecha || '') + 'T12:00:00').getTime() < cut) continue; pend.push(t);
+  }
+  if (!pend.length) return;
+  const close = () => ov.remove();
+  const ov = h('div', {class:'pop'}, h('div', {class:'popbox', role:'dialog'},
+    h('h2', {}, 'Viajes sin vuelta'),
+    h('p', {class:'muted'}, 'Estos viajes no tienen vuelta registrada. Agrégala o marca que no lleva.'),
+    pend.slice(0, 6).map(t => h('div', {class:'popit'},
+      h('div', {}, h('b', {}, 'N° ' + (t.guia || '—')), ` · ${fmtDate(t.fecha)} · ${t.destino || ''}`),
+      h('div', {class:'acts'},
+        h('button', {type:'button', class:'btn sm pri', onclick:() => { close(); startVuelta(t); }}, '+ Vuelta'),
+        h('button', {type:'button', class:'btn sm', onclick:async e => { try{ await st.db.doc(`trips/${t._uid}/items/${t._id}`).update({ sinVuelta:true }); e.target.closest('.popit').remove(); if (!ov.querySelector('.popit')) close(); }catch(_){ toast('No se pudo guardar.'); } }}, 'Sin vuelta')))),
+    h('button', {type:'button', class:'btn', onclick:close}, 'Ahora no')));
+  document.body.append(ov);
+}
+
+/* ---------- Borrador automático ---------- */
+const DR = ['guia','fecha','hora','destino','origen','emisor','producto','peso','camion','carro','obs','conductor','flete'];
+const dKey = () => 'bv-borrador-' + (st.uid || '');
+let dT = null;
+function saveDraft(){
+  if (!st.uid || st.editRef || st.link) return;
+  try{
+    const o = {}; for (const k of DR) o[k] = $('#f-' + k).value; o.pagado = $('#f-pagado').checked; o.scan = !!st.usedScan;
+    if (!o.guia && !o.destino && !o.origen && !o.producto){ localStorage.removeItem(dKey()); localStorage.removeItem(dKey() + 'img'); return; }
+    localStorage.setItem(dKey(), JSON.stringify(o));
+  }catch(_){}
+  const b = st.enh || st.scanBlob;
+  if (b && st.draftImg !== b){
+    st.draftImg = b;
+    const fr = new FileReader(); fr.onload = () => { try{ localStorage.setItem(dKey() + 'img', fr.result); }catch(_){} }; fr.readAsDataURL(b);
+  }
+}
+function clearDraft(){ try{ localStorage.removeItem(dKey()); localStorage.removeItem(dKey() + 'img'); }catch(_){} st.draftImg = null; }
+async function restoreDraft(){
+  let o = null; try{ o = JSON.parse(localStorage.getItem(dKey()) || 'null'); }catch(_){}
+  if (!o || st.editRef) return;
+  for (const k of DR) if (o[k] != null) $('#f-' + k).value = o[k];
+  $('#f-pagado').checked = !!o.pagado; st.usedScan = !!o.scan;
+  try{
+    const u = localStorage.getItem(dKey() + 'img');
+    if (u){ const b = await (await fetch(u)).blob(); st.enh = b; st.scanBlob = b; st.draftImg = b; st.thumbUrl = URL.createObjectURL(b); $('#thumbImg').src = st.thumbUrl; $('#thumb').hidden = false; $('#btnDlImg').hidden = !st.dl; }
+  }catch(_){}
+  const bn = $('#editBanner'); bn.hidden = false; bn.textContent = 'Recuperé un borrador que no alcanzaste a guardar. Revisa los datos y toca Guardar viaje.';
+  $('#btnCancel').hidden = false; checkDup();
+}
+$('#form').addEventListener('input', () => { clearTimeout(dT); dT = setTimeout(saveDraft, 400); });
