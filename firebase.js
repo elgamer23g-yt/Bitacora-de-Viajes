@@ -81,7 +81,7 @@ if (/^PEGAR/.test(firebaseConfig.apiKey)){
   M = { ...F, ...Au };
   app = A.initializeApp(firebaseConfig); auth = M.getAuth(app); fs = M.getFirestore(app);
   dbApi = {
-    doc: p => { const r = M.doc(fs, p); return { set: d => M.setDoc(r, d), delete: () => M.deleteDoc(r) }; },
+    doc: p => { const r = M.doc(fs, p); return { set: d => M.setDoc(r, d), update: d => M.setDoc(r, d, { merge:true }), delete: () => M.deleteDoc(r) }; },
     collection: p => {
       const c = M.collection(fs, p);
       const mk = q => ({
