@@ -713,7 +713,6 @@ use('sample').then(async s => {
 use('downloads').then(d => { st.dl = d; $('#btnCsv').hidden = !d || !!st.noExp; $('#btnDlImg').hidden = !d || $('#thumb').hidden; rerender(); });
 use('assets').then(a => { st.assets = a; });
 $('#scanBox').hidden = false;
-})();
 
 /* ---------- Aviso de viajes sin vuelta ---------- */
 function pendingPopup(){
@@ -770,3 +769,4 @@ async function restoreDraft(){
   $('#btnCancel').hidden = false; checkDup();
 }
 $('#form').addEventListener('input', () => { clearTimeout(dT); dT = setTimeout(saveDraft, 400); });
+})();
