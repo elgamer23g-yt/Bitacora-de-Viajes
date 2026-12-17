@@ -481,7 +481,7 @@ function renderMine(){
     if (!t.viajeId){ box.append(tripCard(t)); return; }
     if (seen.has(t.viajeId)) return; seen.add(t.viajeId);
     const legs = list.filter(x => x.viajeId === t.viajeId).sort((a, b) => (a.tramo === 'ida' ? 0 : 1) - (b.tramo === 'ida' ? 0 : 1));
-    box.append(h('div', {class:'rt'}, h('div', {class:'rtl'}, 'Ida y vuelta'), legs.map(tripCard)));
+    box.append(h('div', {class:'rt'}, h('div', {class:'rtl'}, 'Carpeta ida y vuelta · ' + legs.map(l => (l.tramo === 'vuelta' ? 'Vuelta' : 'Ida') + ' N° ' + (l.guia || '—')).join(' · ')), legs.map(tripCard)));
   });
 }
 
