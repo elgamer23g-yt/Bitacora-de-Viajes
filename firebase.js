@@ -33,23 +33,24 @@ const sampleApi = {
     let mod; try{ mod = await import(G + 'firebase-ai.js'); }catch(_){ throw { code:'not_declared' }; }
     const ai = mod.getAI(app, { backend:new mod.GoogleAIBackend() });
     const img = await shrink(opts.images), b64 = (await asDataUrl(img)).split(',')[1];
-    let res = null, msg = '';
-    for (const name of ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash']){
+    let res = null, msg = '', errs = [];
+    for (const name of ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-flash-lite-latest']){
       try{
         const cfg = { responseMimeType:'application/json', temperature:0 };
         if (name === 'gemini-2.5-flash') cfg.thinkingConfig = { thinkingBudget:0 };
         const model = mod.getGenerativeModel(ai, { model:name, generationConfig:cfg });
         res = await Promise.race([
           model.generateContent([prompt, { inlineData:{ mimeType:img.type || 'image/jpeg', data:b64 } }]),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('Tiempo agotado (25 s) esperando a Gemini (' + name + ')')), 25000))
+          new Promise((_, rej) => setTimeout(() => rej(new Error('Tiempo agotado (35 s)')), 35000))
         ]);
         break;
       }catch(e){
         console.error('IA', name, e); msg = String((e && e.message) || e);
-        if (!/404|not found|NOT_FOUND|no longer available|deprecated|not supported|thinking|Tiempo agotado/i.test(msg)) break;
+        errs.push(name + ': ' + msg.replace(/^.*?\[/, '[').slice(0, 90));
+        if (/App Check|403|PERMISSION|API key|has not been used|not enabled/i.test(msg)) break;
       }
     }
-    if (!res) throw { code: /429|quota|RESOURCE_EXHAUSTED/i.test(msg) ? 'rate_limited' : (/403|PERMISSION|has not been used|not enabled/i.test(msg) ? 'not_granted' : 'upstream_error'), detail:msg };
+    if (!res) throw { code: /429|quota|RESOURCE_EXHAUSTED/i.test(msg) ? 'rate_limited' : (/403|PERMISSION|has not been used|not enabled/i.test(msg) ? 'not_granted' : 'upstream_error'), detail:errs.join(' | ') || msg };
     if (opts.signal && opts.signal.aborted) throw { code:'cancelled' };
     const t = res.response.text().trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
     try{ return JSON.parse(t); }catch(_){ throw { code:'upstream_error' }; }
