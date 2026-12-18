@@ -49,7 +49,7 @@ service cloud.firestore {
     // Fotos mejoradas de las guías
     match /fotos/{id} {
       allow read: if esAdmin() || perm('verTodos') || (activo() && resource.data.uid == request.auth.uid);
-      allow create: if (esAdmin() || perm('registrar')) && request.resource.data.uid == request.auth.uid;
+      allow create: if (esAdmin() || perm('registrar') || perm('gastos')) && request.resource.data.uid == request.auth.uid;
       allow delete: if esAdmin() || (activo() && resource.data.uid == request.auth.uid);
       allow update: if false;
     }

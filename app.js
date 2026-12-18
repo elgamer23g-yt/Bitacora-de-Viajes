@@ -654,12 +654,26 @@ function renderGastos(){
     const key = g._uid + '/' + g._id, sure = st.delGKey === key;
     box.append(h('div', {class:'gitem'},
       h('div', {class:'t'}, h('b', {}, g.concepto || 'Gasto'), h('small', {}, [fmtDate(g.fecha), g.nota, st.isAdmin ? g.conductor : ''].filter(Boolean).join(' · '))),
-      h('div', {style:'display:flex;gap:8px;align-items:center'}, h('span', {class:'money'}, CLP(g.monto)),
-        ro ? null : (sure ? [h('button', {type:'button', class:'btn sm del', onclick:async () => { try{ await st.db.doc(`trips/${g._uid}/items/${g._id}`).delete(); st.delGKey = null; toast('Gasto eliminado'); }catch(_){ toast('No se pudo eliminar.'); } }}, 'Sí'), h('button', {type:'button', class:'btn sm', onclick:() => { st.delGKey = null; renderGastos(); }}, 'No')]
+      h('div', {style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end'}, h('span', {class:'money'}, CLP(g.monto)),
+        g.facturaId ? h('button', {type:'button', class:'btn sm', onclick:() => verFactura(g)}, 'Ver factura') : null,
+        ro ? null : (sure ? [h('button', {type:'button', class:'btn sm del', onclick:async () => { try{ await st.db.doc(`trips/${g._uid}/items/${g._id}`).delete(); if (g.facturaId && st.assets) st.assets.delete(g.facturaId).catch(() => {}); st.delGKey = null; toast('Gasto eliminado'); }catch(_){ toast('No se pudo eliminar.'); } }}, 'Sí'), h('button', {type:'button', class:'btn sm', onclick:() => { st.delGKey = null; renderGastos(); }}, 'No')]
           : h('button', {type:'button', class:'btn sm del', onclick:() => { st.delGKey = key; renderGastos(); }}, 'Eliminar')))));
   });
 }
 $('#g-fecha').value = todayISO();
+$('#g-foto').addEventListener('change', () => { const f = $('#g-foto').files[0]; $('#g-fotoN').textContent = f ? 'Adjunta: ' + f.name : ''; });
+async function verFactura(g){
+  try{
+    const b = await blobOf(g.facturaId), url = URL.createObjectURL(b);
+    const close = () => { URL.revokeObjectURL(url); ov.remove(); };
+    const ov = h('div', {class:'pop', onclick:e => { if (e.target === ov) close(); }}, h('div', {class:'popbox'},
+      h('h2', {}, 'Factura · ' + (g.concepto || 'Gasto')), h('small', {class:'muted'}, `${fmtDate(g.fecha)} · ${CLP(g.monto)}`),
+      h('img', {src:url, alt:'Factura', style:'max-width:100%;border:1px solid var(--line)'}),
+      st.dl ? h('button', {type:'button', class:'btn pri', onclick:async () => { try{ await st.dl.save({ filename:`factura-${safeName(g.concepto)}-${g.fecha || ''}.jpg`, data:b }); toast('Imagen lista'); }catch(e){ if (!e || e.code !== 'declined') toast('No se pudo guardar.'); } }}, 'Descargar foto') : null,
+      h('button', {type:'button', class:'btn', onclick:close}, 'Cerrar')));
+    document.body.append(ov);
+  }catch(_){ toast('No se pudo abrir la factura.'); }
+}
 $('#gForm').addEventListener('submit', async e => {
   e.preventDefault(); const msg = $('#gMsg'); msg.className = 'msg bad';
   const digits = $('#g-monto').value.replace(/\D/g, ''), monto = digits ? Number(digits) : 0;
@@ -669,9 +683,16 @@ $('#gForm').addEventListener('submit', async e => {
   const rec = { tipo:'gasto', concepto:$('#g-con').value, monto, fecha:$('#g-fecha').value || todayISO(), nota:clean($('#g-nota').value, 120), conductor, conductorId:st.uid, createdAt:nowISO, updatedAt:nowISO };
   $('#gSave').disabled = true; msg.className = 'msg'; msg.textContent = 'Guardando…';
   try{
+    const ff = $('#g-foto').files && $('#g-foto').files[0];
+    if (ff){
+      if (!st.assets){ msg.className = 'msg bad'; msg.textContent = 'No se puede adjuntar la foto en esta vista. Quita la foto o recarga.'; $('#gSave').disabled = false; return; }
+      msg.textContent = 'Subiendo factura…';
+      let fb = ff; try{ fb = await enhance(ff) || ff; }catch(_){}
+      rec.facturaId = (await st.assets.upload(fb)).id;
+    }
     await st.db.doc(`trips/${st.uid}`).set({ conductor, updatedAt:nowISO });
     await st.db.collection(`trips/${st.uid}/items`).doc().set(rec);
-    $('#g-monto').value = ''; $('#g-nota').value = ''; msg.textContent = ''; toast('Gasto guardado');
+    $('#g-monto').value = ''; $('#g-nota').value = ''; $('#g-foto').value = ''; $('#g-fotoN').textContent = ''; msg.textContent = ''; toast('Gasto guardado');
   }catch(_){ msg.className = 'msg bad'; msg.textContent = 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.'; }
   finally{ $('#gSave').disabled = false; }
 });
