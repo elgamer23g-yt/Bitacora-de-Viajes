@@ -3,7 +3,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // Cambia este correo por el tuyo (administrador).
-    function esAdmin() { return verificado() && correo() == 'lucas.elgueta.espinoza@gmail.com; }
+    function esAdmin() { return verificado() && correo() == 'lucas.elgueta.espinoza@gmail.com'; }
 
     function verificado() { return request.auth != null && request.auth.token.email_verified == true; }
     function correo() { return request.auth.token.email.lower(); }
